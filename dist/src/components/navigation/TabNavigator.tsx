@@ -9,6 +9,7 @@ import ReadingPage from '../../screens/ReadingPage';
 import ProfileScreen from '../../screens/ProfileScreen';
 import WritingScreen from '../../screens/WritingTrainingScreen';
 import ModuleSelectionScreen from '../../screens/ModuleSelectionScreen';
+import SettingsScreen from '../../screens/SettingsScreen';
 
 const Tab = createBottomTabNavigator();
 
@@ -19,6 +20,7 @@ function TabBar({ state, descriptors, navigation }) {
       className="flex-row h-16 pb-2 bg-background-100 border-t border-gray-600 shadow-md"
     >
       {state.routes.map((route, index) => {
+        if (route.name === 'Settings') return null;
         const { options } = descriptors[route.key];
         const label = options.tabBarLabel ?? options.title ?? route.name;
         const isFocused = state.index === index;
@@ -70,6 +72,7 @@ export default function TabNavigator() {
       <Tab.Screen name="Profile" component={ProfileScreen} />
       <Tab.Screen name="Writing" component={WritingScreen} />
       <Tab.Screen name="Chatbot" component={ChatbotScreen} />
+      <Tab.Screen name="Settings" component={SettingsScreen} />
     </Tab.Navigator>
   );
 }

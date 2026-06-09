@@ -100,7 +100,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
             const appUser: AppUser = {
                 auth: firebaseUser,
-                progress,
+                progress: userProgress,
             };
 
             setUser(appUser);

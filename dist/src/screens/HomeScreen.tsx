@@ -1,19 +1,116 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { ScrollView } from "react-native";
 import { View } from "@/components/ui/view";
 import { Text } from "@/components/ui/text";
-import { Button } from "@/components/ui/button";
-// adjust path
-import { signOut } from "firebase/auth";
-import { auth } from "../services/FirebaseConfig";
+import { Card } from "@/components/ui/card";
+import { VStack } from "@/components/ui/vstack";
+import { HStack } from "@/components/ui/hstack";
+import { Button, ButtonText } from "@/components/ui/button";
+import { useUserStore } from "../store/UserStore";
+import { ProgressService } from "../services/ProgressService";
+import { DailyDirective } from "../types/DataTypes";
 
-export default function HomeScreen() {
+function clampPercent(n: number): number {
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+export default function HomeScreen({ navigation }: { navigation: any }) {
+  const { user } = useUserStore();
+  const uid = user?.auth?.uid;
+  const progress = user?.progress;
+
+  const progressService = useMemo(() => new ProgressService(), []);
+  const [directive, setDirective] = useState<DailyDirective | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    async function load() {
+      if (!uid) return;
+      setLoading(true);
+      try {
+        const d = await progressService.ensureDailyDirective(uid);
+        if (alive) setDirective(d);
+      } finally {
+        if (alive) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      alive = false;
+    };
+  }, [uid, progressService]);
+
+  const xp = progress?.xp ?? 0;
+  const level = progress?.level ?? 1;
+  const streak = progress?.streak ?? 0;
+  const chitoseBar = clampPercent((xp % 100) / 1);
+
   return (
-    <View className="flex-1 justify-center items-center bg-background-50">
-      <Text className="text-2xl font-bold text-typography-950 mb-2">
-        Welcome to the Home Screen
-      </Text>
-      <Button className="bg-secondary-500 text-typography-950" onPress={() => signOut(auth)}>
-        Force Logout
-      </Button>
-    </View>
+    <ScrollView className="flex-1 bg-background-50">
+      <View className="px-4 pt-4 pb-10">
+        <VStack space="lg">
+          <View>
+            <Text className="text-2xl font-bold text-typography-950">Command Center</Text>
+            <Text className="text-typography-700 mt-1">Measure progress. Choose the next rep.</Text>
+          </View>
+
+          <Card className="p-4 bg-background-100">
+            <VStack space="md">
+              <HStack className="justify-between items-center">
+                <Text className="text-typography-700">XP</Text>
+                <Text className="text-typography-950 font-bold">{xp}</Text>
+              </HStack>
+              <HStack className="justify-between items-center">
+                <Text className="text-typography-700">Level</Text>
+                <Text className="text-typography-950 font-bold">{level}</Text>
+              </HStack>
+              <HStack className="justify-between items-center">
+                <Text className="text-typography-700">Streak</Text>
+                <Text className="text-typography-950 font-bold">{streak} day(s)</Text>
+              </HStack>
+
+              <View className="mt-2">
+                <Text className="text-sm text-typography-600 mb-2">Chitose Bar (to next level)</Text>
+                <View className="h-3 bg-background-200 rounded-full overflow-hidden">
+                  <View
+                    className="h-3 bg-secondary-500 rounded-full"
+                    style={{ width: `${chitoseBar}%` }}
+                  />
+                </View>
+              </View>
+            </VStack>
+          </Card>
+
+          <Card className="p-4 bg-background-100">
+            <VStack space="md">
+              <Text className="text-lg font-bold text-typography-950">Today’s Directive</Text>
+              <Text className="text-typography-800">
+                {loading ? "Loading directive..." : directive?.directive ?? "No directive yet."}
+              </Text>
+              <HStack className="justify-between items-center">
+                <Button
+                  action="secondary"
+                  onPress={() => navigation?.navigate("Modules")}
+                  isDisabled={!uid}
+                >
+                  <ButtonText>Choose Module</ButtonText>
+                </Button>
+                <Button
+                  action="primary"
+                  onPress={() => navigation?.navigate(directive?.recommendedModuleId === "reading" ? "Reading" : "Writing")}
+                  isDisabled={!uid}
+                >
+                  <ButtonText>Start Recommended</ButtonText>
+                </Button>
+              </HStack>
+              <Text className="text-xs text-typography-600">
+                Placeholder directive now; later generated by `ProactiveEngine` + `ControllerEngine` on app open / daily schedule.
+              </Text>
+            </VStack>
+          </Card>
+        </VStack>
+      </View>
+    </ScrollView>
   );
 }
