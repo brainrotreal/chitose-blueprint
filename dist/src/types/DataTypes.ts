@@ -46,6 +46,8 @@ export interface ModuleProgress {
     lastCompletedAt?: number;
     /** Scores of the last 10 reps, oldest first. */
     recentScores?: number[];
+    /** Ids of the lessons passed at least once. They open the next levels. */
+    passed?: string[];
     weaknessTags: string[];
     updatedAt: number;
 }

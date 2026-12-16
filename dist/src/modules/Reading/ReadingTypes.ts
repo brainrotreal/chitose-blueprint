@@ -32,3 +32,10 @@ export interface ReadingQuizAttempt {
   questions: QuizQuestion[];
   userAnswers: (number | boolean)[];
 }
+
+/** A passage as Saku sees and edits it: the part together with what it takes from its book. */
+export interface ReadingLesson extends BookPart {
+  difficulty: Book["difficulty"];
+  synopsis: string;
+  whyRead: string;
+}

@@ -7,11 +7,13 @@ import { VStack } from "@/components/ui/vstack";
 import { HStack } from "@/components/ui/hstack";
 import { Button, ButtonText } from "@/components/ui/button";
 import { useUserStore } from "../../store/UserStore";
+import { ExerciseRow } from "../../components/work/ModuleHub";
 import { PastWorkSheet } from "../../components/work/PastWorkSheet";
 import { RepField, RepSheet } from "../../components/work/RepSheet";
+import { CurriculumCards } from "../../components/work/CurriculumCards";
+import { useCurriculum } from "../../components/work/useCurriculum";
 import { nextUp, useExerciseLog } from "../../components/work/useExerciseLog";
-import { WRITING_PROMPTS } from "./writingPrompts";
-import type { WritingPrompt } from "./WritingTypes";
+import { WRITING_LESSONS } from "../catalog";
 
 const FIELDS: RepField[] = [
   { key: "text", label: "Your piece", placeholder: "Start with something we can see or hear.", minChars: 40, tall: true },
@@ -22,14 +24,21 @@ export default function WritingTrainingScreen() {
   const uid = user?.auth?.uid;
 
   const { items, best, loaded, reload } = useExerciseLog(uid, "writing");
-  const [chosen, setChosen] = useState<WritingPrompt | null>(null);
+  const { open: lessons, levels, passed, changes, ready } = useCurriculum(uid, "writing", WRITING_LESSONS, best, loaded);
+  const [chosen, setChosen] = useState<(typeof WRITING_LESSONS)[number] | null>(null);
   const [writing, setWriting] = useState(false);
   const [pastOpen, setPastOpen] = useState(false);
 
-  const prompt = chosen ?? nextUp(WRITING_PROMPTS, (p) => p.promptId, items);
+  // Outside the editor, follow Saku's edits and drop a lesson that was removed.
+  const prompt = (writing ? chosen : lessons.find((l) => l.id === chosen?.id)) ?? nextUp(lessons, items, passed);
+
+  function write(p: typeof prompt) {
+    setChosen(p); // stays put while the rep is being graded
+    setWriting(true);
+  }
 
   function another() {
-    setChosen(WRITING_PROMPTS[(WRITING_PROMPTS.indexOf(prompt) + 1) % WRITING_PROMPTS.length]);
+    setChosen(lessons[(lessons.findIndex((l) => l.id === prompt.id) + 1) % lessons.length]);
   }
 
   const latest = items[0];
@@ -52,19 +61,16 @@ export default function WritingTrainingScreen() {
               <Text className="text-typography-950 leading-6">{prompt.promptText}</Text>
               <Text className="text-xs text-typography-600">
                 Trains: {prompt.purpose}
-                {best[prompt.promptId] ? ` • Your best: ${best[prompt.promptId]}/100` : ""}
+                {best[prompt.id] ? ` • Your best: ${best[prompt.id]}/100` : ""}
               </Text>
               <HStack className="justify-between">
-                <Button action="primary" variant="outline" onPress={another}>
+                <Button action="primary" variant="outline" onPress={another} isDisabled={lessons.length < 2}>
                   <ButtonText>Another prompt</ButtonText>
                 </Button>
                 <Button
                   action="secondary"
-                  onPress={() => {
-                    setChosen(prompt); // stays put while the rep is being graded
-                    setWriting(true);
-                  }}
-                  isDisabled={!uid || !loaded}
+                  onPress={() => write(prompt)}
+                  isDisabled={!ready}
                 >
                   <ButtonText>Write</ButtonText>
                 </Button>
@@ -89,6 +95,16 @@ export default function WritingTrainingScreen() {
               </HStack>
             </VStack>
           </Card>
+
+          <Card className="p-4 bg-background-100">
+            <VStack space="md">
+              <Text className="text-lg font-bold text-typography-950">Open prompts</Text>
+              {lessons.map((p) => (
+                <ExerciseRow key={p.id} title={p.title} detail={`Level ${p.difficulty}/5`} best={best[p.id]} onOpen={() => write(p)} disabled={!ready} />
+              ))}
+            </VStack>
+          </Card>
+          <CurriculumCards uid={uid} levels={levels} changes={changes} ready={ready} />
         </VStack>
       </View>
 
@@ -96,7 +112,7 @@ export default function WritingTrainingScreen() {
         visible={writing}
         uid={uid}
         module="writing"
-        exercise={prompt}
+        exercise={{ ...prompt, promptId: prompt.id }}
         fields={FIELDS}
         onClose={() => setWriting(false)}
         onChanged={reload}

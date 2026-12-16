@@ -1,13 +1,37 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { VoiceTake } from "./CadenceTypes";
-import type { VoiceRecorder } from "./useVoiceRecorder";
+import type { Mic, VoiceRecorder } from "./useVoiceRecorder";
 
 const SAMPLE_MS = 80;
+const MIC_KEY = "cadence.mic";
 
 export class MicDenied extends Error {}
 
 // The project's TypeScript setup has no browser types.
 const web = globalThis as any;
+
+// Storage can be blocked, for example in private windows. The default microphone is used then.
+const savedMic = (): string | null => {
+  try {
+    return web.localStorage.getItem(MIC_KEY);
+  } catch {
+    return null;
+  }
+};
+
+async function openMic(media: any) {
+  // Automatic gain would flatten exactly what is being measured.
+  const audio = { autoGainControl: false, echoCancellation: false, noiseSuppression: false };
+  const id = savedMic();
+  try {
+    return await media.getUserMedia({ audio: id ? { ...audio, deviceId: { exact: id } } : audio });
+  } catch (e: any) {
+    if (e?.name === "NotAllowedError" || e?.name === "SecurityError") throw new MicDenied();
+    if (!id) throw e;
+    // The chosen microphone was unplugged.
+    return media.getUserMedia({ audio });
+  }
+}
 
 interface Session {
   recorder: any;
@@ -37,22 +61,21 @@ export function useVoiceRecorder(): VoiceRecorder {
   const start = useCallback(async (onLevel: (db: number) => void) => {
     const media = web.navigator?.mediaDevices;
     if (!media || !web.MediaRecorder) throw new Error("This browser can't record audio");
-    let stream: any;
-    try {
-      // Automatic gain would flatten exactly what is being measured.
-      stream = await media.getUserMedia({ audio: { autoGainControl: false, echoCancellation: false, noiseSuppression: false } });
-    } catch (e: any) {
-      if (e?.name === "NotAllowedError" || e?.name === "SecurityError") throw new MicDenied();
-      throw e;
-    }
+    const stream = await openMic(media);
     const context = new web.AudioContext();
     await context.resume();
     const analyser = context.createAnalyser();
     analyser.fftSize = 4096;
-    context.createMediaStreamSource(stream).connect(analyser);
+    const source = context.createMediaStreamSource(stream);
+    source.connect(analyser);
     const samples = new Float32Array(analyser.fftSize);
 
-    const recorder = new web.MediaRecorder(stream);
+    // Only what you hear back is made louder. The measuring uses the untouched signal above.
+    const boost = context.createGain();
+    boost.gain.value = 4;
+    const out = context.createMediaStreamDestination();
+    source.connect(boost).connect(context.createDynamicsCompressor()).connect(out);
+    const recorder = new web.MediaRecorder(out.stream);
     const chunks: any[] = [];
     const levels: number[] = [];
     recorder.ondataavailable = (e: any) => chunks.push(e.data);
@@ -66,6 +89,21 @@ export function useVoiceRecorder(): VoiceRecorder {
       onLevel(db);
     }, SAMPLE_MS);
     session.current = { recorder, context, stream, timer, chunks, levels, startedAt: Date.now() };
+    return stream.getAudioTracks()[0]?.label || undefined;
+  }, []);
+
+  const mics = useCallback(async (): Promise<Mic[]> => {
+    const all: any[] = (await web.navigator?.mediaDevices?.enumerateDevices()) ?? [];
+    // Windows lists its default devices a second time under these two ids.
+    return all
+      .filter((d) => d.kind === "audioinput" && d.label && d.deviceId !== "default" && d.deviceId !== "communications")
+      .map((d) => ({ id: d.deviceId, name: d.label }));
+  }, []);
+
+  const chooseMic = useCallback((id: string) => {
+    try {
+      web.localStorage.setItem(MIC_KEY, id);
+    } catch {}
   }, []);
 
   const stop = useCallback(async (): Promise<VoiceTake> => {
@@ -98,5 +136,5 @@ export function useVoiceRecorder(): VoiceRecorder {
     [cancel]
   );
 
-  return { start, stop, cancel };
+  return { start, stop, cancel, mics, chooseMic };
 }

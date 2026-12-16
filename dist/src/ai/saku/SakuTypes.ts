@@ -1,3 +1,5 @@
+import type { LessonChange } from "./Lessons";
+
 /** Same union as ModuleId in types/DataTypes. Kept here so this file stays pure and can be shared with the Worker. */
 export type ModuleId = "writing" | "reading" | "mentor" | "cadence" | "eloquence" | "social";
 
@@ -97,6 +99,8 @@ export interface SakuTurnResult {
   usedModel: boolean;
   /** How many times Saku opened the user's saved work to answer. */
   looked: number;
+  /** Lessons Saku made or edited while answering. Already saved. */
+  changed: LessonChange[];
 }
 
 export type SakuEvent =

@@ -82,8 +82,6 @@ export const REHEARSALS: RehearsalScenario[] = [
   },
 ];
 
-export const findRehearsal = (id: unknown): RehearsalScenario | null => REHEARSALS.find((r) => r.id === id) ?? null;
-
 /** The user's lines after which the conversation should wrap up. */
 export const REHEARSAL_MAX_LINES = 10;
 

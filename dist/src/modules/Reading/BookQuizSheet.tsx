@@ -6,6 +6,7 @@ import { VStack } from "@/components/ui/vstack";
 import { HStack } from "@/components/ui/hstack";
 import { Button, ButtonText } from "@/components/ui/button";
 import { SheetScreen } from "../../components/ui/SheetScreen";
+import { ProgressService } from "../../services/ProgressService";
 import { RepService } from "../../services/RepService";
 import { XPRewardService } from "../../services/XPRewardService";
 import type { QuizQuestion } from "../../types/DataTypes";
@@ -39,6 +40,7 @@ const labelOf = (q: QuizQuestion, a: Answer) => choicesOf(q).find((c) => c.value
 
 export function BookQuizSheet({ visible, uid, book, part, onClose, onFinished, onReread, onNextPart }: BookQuizSheetProps) {
   const readingService = useMemo(() => new ReadingService(), []);
+  const progress = useMemo(() => new ProgressService(), []);
   const reps = useMemo(() => new RepService(), []);
   const xpService = useMemo(() => new XPRewardService(), []);
 
@@ -89,6 +91,7 @@ export function BookQuizSheet({ visible, uid, book, part, onClose, onFinished, o
       attemptId.current ??= readingService.newAttemptId(uid);
       await readingService.saveQuizAttempt(uid, attemptId.current, attempt);
       setResult(attempt);
+      if (attempt.passed) progress.markPassed(uid, "reading", [part!.id]).catch((e) => console.warn("[Quiz] pass not recorded", e));
       onFinished();
       await reps
         .complete(uid, {

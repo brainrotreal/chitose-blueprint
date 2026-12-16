@@ -7,6 +7,8 @@ import { useUserStore } from "../../store/UserStore";
 import { ExerciseRow, ModuleHub } from "../../components/work/ModuleHub";
 import { PastWorkSheet } from "../../components/work/PastWorkSheet";
 import { RepExercise, RepField, RepSheet } from "../../components/work/RepSheet";
+import { CurriculumCards } from "../../components/work/CurriculumCards";
+import { useCurriculum } from "../../components/work/useCurriculum";
 import { nextUp, useExerciseLog } from "../../components/work/useExerciseLog";
 import { SCENES } from "./socialScenes";
 import type { SocialScene } from "./SocialTypes";
@@ -41,12 +43,13 @@ export default function SocialObservationScreen({ navigation }: { navigation: an
   const { user } = useUserStore();
   const uid = user?.auth?.uid;
   const { items, best, loaded, reload } = useExerciseLog(uid, "social");
+  const { open: lessons, all, levels, passed, changes, ready } = useCurriculum(uid, "social", SCENES, best, loaded);
 
   const [chosen, setChosen] = useState<SocialScene | null>(null);
   const [open, setOpen] = useState(false);
   const [pastOpen, setPastOpen] = useState(false);
 
-  const next = nextUp(SCENES, (s) => s.id, items);
+  const next = nextUp(lessons, items, passed);
   const current = chosen ?? next;
 
   function start(scene: SocialScene) {
@@ -80,24 +83,25 @@ export default function SocialObservationScreen({ navigation }: { navigation: an
         onBack={() => navigation?.navigate("Modules")}
         next={{ title: next.title, level: next.difficulty, text: next.scene, best: best[next.id], action: "Read the room" }}
         onStart={() => start(next)}
-        ready={!!uid && loaded}
+        ready={ready}
         past={{ label: "Past observations", hint: "Every scene you've read, with its grading.", onOpen: () => setPastOpen(true) }}
       >
         <Card className="p-4 bg-background-100">
           <VStack space="md">
-            <Text className="text-lg font-bold text-typography-950">All scenes</Text>
-            {SCENES.map((scene) => (
+            <Text className="text-lg font-bold text-typography-950">Open scenes</Text>
+            {lessons.map((scene) => (
               <ExerciseRow
                 key={scene.id}
                 title={scene.title}
                 detail={`Level ${scene.difficulty}/5`}
                 best={best[scene.id]}
                 onOpen={() => start(scene)}
-                disabled={!uid}
+                disabled={!ready}
               />
             ))}
           </VStack>
         </Card>
+        <CurriculumCards uid={uid} levels={levels} changes={changes} ready={ready} />
       </ModuleHub>
 
       <RepSheet
@@ -117,7 +121,7 @@ export default function SocialObservationScreen({ navigation }: { navigation: an
         title="Past observations"
         onClose={() => setPastOpen(false)}
         referenceFor={(id) => {
-          const scene = SCENES.find((s) => s.id === id);
+          const scene = all.find((s) => s.id === id);
           return scene && referenceOf(scene);
         }}
       />

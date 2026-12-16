@@ -10,12 +10,16 @@ import { SheetScreen } from "../../components/ui/SheetScreen";
 import { GradeCard } from "../../components/work/GradeCard";
 import { WorkService } from "../../services/WorkService";
 import type { WorkItem } from "../../ai/saku/SakuWork";
-import { describeTake, gradeTake, measure } from "./cadenceMetrics";
+import { DEAD_MIC_DB, describeTake, gradeTake, measure } from "./cadenceMetrics";
 import { wordsIn } from "./cadenceScripts";
 import type { CadenceExercise, VoiceTake } from "./CadenceTypes";
-import { MicDenied, useVoiceRecorder } from "./useVoiceRecorder";
+import { Mic, MicDenied, useVoiceRecorder } from "./useVoiceRecorder";
 
 const MAX_MS = 120_000;
+/** Long enough to have started speaking. */
+const LISTEN_MS = 3000;
+/** A voice rises at least this far above the room. */
+const VOICE_DB = 10;
 
 interface RecordSheetProps {
   visible: boolean;
@@ -41,7 +45,7 @@ function lineAt(x: CadenceExercise, ms: number): number {
 
 export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext }: RecordSheetProps) {
   const work = useMemo(() => new WorkService(), []);
-  const { start, stop, cancel } = useVoiceRecorder();
+  const { start, stop, cancel, mics, chooseMic } = useVoiceRecorder();
 
   const [phase, setPhase] = useState<Phase>("ready");
   const [level, setLevel] = useState(0);
@@ -51,6 +55,12 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
   const [item, setItem] = useState<WorkItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [micName, setMicName] = useState<string | undefined>();
+  const [micList, setMicList] = useState<Mic[] | null>(null);
+  const [unheard, setUnheard] = useState<"dead" | "faint" | null>(null);
+
+  // The quietest and loudest moments so far: the level bar is drawn between them, so it works at any input volume.
+  const range = useRef({ low: 0, high: -100 });
   const startedAt = useRef(0);
   const shown = useRef(false);
   const workId = useRef<string | null>(null);
@@ -83,6 +93,8 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
     const timer = setInterval(() => {
       const ms = Date.now() - startedAt.current;
       setElapsed(ms);
+      const { low, high } = range.current;
+      setUnheard(ms < LISTEN_MS ? null : high < DEAD_MIC_DB ? "dead" : high - low < VOICE_DB ? "faint" : null);
       if (ms >= MAX_MS) finish();
     }, 200);
     return () => clearInterval(timer);
@@ -95,8 +107,20 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
     setPhase("starting");
     workId.current = null;
     try {
-      // -60 dB reads as silence, -10 dB as loud.
-      await start((db) => setLevel(Math.max(0, Math.min(100, (db + 60) * 2))));
+      range.current = { low: 0, high: -100 };
+      setUnheard(null);
+      setMicList(null);
+      const name = await start((raw) => {
+        const db = Math.max(-100, Math.min(0, raw));
+        const r = range.current;
+        r.low = Math.min(r.low, db);
+        r.high = Math.max(r.high, db);
+        // At least 25 dB wide, so that room noise alone doesn't fill the bar.
+        const top = Math.max(r.high, r.low + 25);
+        const bottom = Math.max(r.low, top - 40);
+        setLevel(r.high < DEAD_MIC_DB ? 0 : Math.max(0, Math.min(100, ((db - bottom) / (top - bottom)) * 100)));
+      });
+      setMicName(name);
       if (!shown.current) return cancel(); // closed while the permission prompt was open
       startedAt.current = Date.now();
       setElapsed(0);
@@ -121,6 +145,17 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
       setPhase("ready");
       setNotice("The recording was lost. Try once more.");
     }
+  }
+
+  /** Drops the take that isn't working and shows the microphones to choose from. */
+  async function changeMic() {
+    if (phase === "recording") {
+      cancel();
+      setPhase("ready");
+    }
+    const list = await mics().catch(() => []);
+    setMicList(list);
+    if (!list.length) setNotice("I can't see any other microphone. Check that it's plugged in, not muted, and allowed for this app.");
   }
 
   function togglePlayback() {
@@ -230,12 +265,49 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
         ) : (
           <>
             {phase === "recording" ? (
-              <View className="h-2 bg-background-200 rounded-full overflow-hidden">
-                <View className="h-2 bg-primary-500 rounded-full" style={{ width: `${level}%` }} />
-              </View>
+              <VStack space="sm">
+                <View className="h-2 bg-background-200 rounded-full overflow-hidden">
+                  <View className="h-2 bg-primary-500 rounded-full" style={{ width: `${level}%` }} />
+                </View>
+                {micName ? <Text className="text-xs text-typography-600">Listening to {micName}</Text> : null}
+                {unheard ? (
+                  <Text className="text-typography-950">
+                    {unheard === "dead"
+                      ? "No sound is coming through. This microphone may be muted, or it's the wrong one."
+                      : "I can't make out a voice yet. Speak up, or try another microphone."}
+                  </Text>
+                ) : null}
+              </VStack>
             ) : (
               <Text className="text-typography-700">{exercise.tip}</Text>
             )}
+            {micName && phase !== "starting" && phase !== "saving" && !micList ? (
+              <HStack>
+                <Button action="primary" variant="outline" size="sm" onPress={changeMic}>
+                  <ButtonText>Change microphone</ButtonText>
+                </Button>
+              </HStack>
+            ) : null}
+            {micList?.length && phase !== "recording" ? (
+              <VStack space="sm">
+                <Text className="text-sm text-typography-600">Choose a microphone, then record.</Text>
+                {micList.map((m) => (
+                  <Button
+                    key={m.id}
+                    action="primary"
+                    variant={m.name === micName ? "solid" : "outline"}
+                    size="sm"
+                    className="h-auto min-h-9 py-2"
+                    onPress={() => {
+                      chooseMic(m.id);
+                      setMicName(m.name);
+                    }}
+                  >
+                    <ButtonText className="flex-1 text-center">{m.name}</ButtonText>
+                  </Button>
+                ))}
+              </VStack>
+            ) : null}
             <VStack space="md">
               {exercise.lines.map((line, i) => (
                 <Text

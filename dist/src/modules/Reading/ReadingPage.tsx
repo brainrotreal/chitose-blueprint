@@ -7,8 +7,10 @@ import { VStack } from "@/components/ui/vstack";
 import { HStack } from "@/components/ui/hstack";
 import { Button, ButtonText } from "@/components/ui/button";
 import { useUserStore } from "../../store/UserStore";
-import { BOOKS } from "./bookContent";
-import { ReadingService } from "./ReadingService";
+import { CurriculumCards } from "../../components/work/CurriculumCards";
+import { useCurriculum } from "../../components/work/useCurriculum";
+import { READING_LESSONS } from "../catalog";
+import { ReadingService, shelve } from "./ReadingService";
 import { PASS_PERCENT } from "./QuizEngine";
 import { BookListDisplay } from "./BookListDisplay";
 import { BookReaderSheet } from "./BookReaderSheet";
@@ -20,15 +22,19 @@ export default function ReadingPage() {
   const uid = user?.auth?.uid;
   const readingService = useMemo(() => new ReadingService(), []);
 
-  const [currentBookId, setCurrentBookId] = useState(BOOKS[0].id);
+  const [currentBookId, setCurrentBookId] = useState<string | undefined>();
   const [best, setBest] = useState<Record<string, number>>({});
+  const [loaded, setLoaded] = useState(false);
   // The part on screen, and which of its two pages is open. They can't be open together.
   const [open, setOpen] = useState<{ book: Book; part: BookPart } | null>(null);
   const [page, setPage] = useState<"reader" | "quiz" | null>(null);
 
   const loadScores = useCallback(() => {
     if (!uid) return;
-    readingService.getBestScores(uid).then(setBest, (e) => console.warn("[Reading] scores failed", e));
+    readingService
+      .getBestScores(uid)
+      .then(setBest, (e) => console.warn("[Reading] scores failed", e))
+      .finally(() => setLoaded(true));
   }, [uid, readingService]);
 
   useEffect(() => {
@@ -37,11 +43,14 @@ export default function ReadingPage() {
     readingService.getCurrentBookId(uid).then(setCurrentBookId, () => {});
   }, [uid, readingService, loadScores]);
 
-  const isDone = (part: BookPart) => (best[part.id] ?? 0) >= PASS_PERCENT;
+  const { open: lessons, levels, passed, changes, ready } = useCurriculum(uid, "reading", READING_LESSONS, best, loaded, PASS_PERCENT);
+  const books = useMemo(() => shelve(lessons), [lessons]);
+
+  const isDone = (part: BookPart) => passed.has(part.id);
   /** First part not passed yet, or the first one again when the book is finished. */
   const nextPart = (book: Book) => book.parts.find((p) => !isDone(p)) ?? book.parts[0];
 
-  const currentBook = readingService.getBook(currentBookId);
+  const currentBook = books.find((b) => b.id === currentBookId) ?? books[0];
   const current = nextPart(currentBook);
 
   function read(book: Book, part: BookPart) {
@@ -79,10 +88,10 @@ export default function ReadingPage() {
                 </Text>
               </View>
               <HStack className="gap-3">
-                <Button action="primary" onPress={() => read(currentBook, current)} className="flex-1">
+                <Button action="primary" onPress={() => read(currentBook, current)} isDisabled={!ready} className="flex-1">
                   <ButtonText>Read</ButtonText>
                 </Button>
-                <Button action="secondary" onPress={() => quiz(currentBook, current)} className="flex-1">
+                <Button action="secondary" onPress={() => quiz(currentBook, current)} isDisabled={!ready} className="flex-1">
                   <ButtonText>Quiz</ButtonText>
                 </Button>
               </HStack>
@@ -90,7 +99,8 @@ export default function ReadingPage() {
           </Card>
 
           <Text className="text-lg font-bold text-typography-950">Shelf</Text>
-          <BookListDisplay books={BOOKS} currentBookId={currentBook.id} best={best} onRead={read} />
+          <BookListDisplay disabled={!ready} books={books} currentBookId={currentBook.id} best={best} onRead={read} />
+          <CurriculumCards uid={uid} levels={levels} changes={changes} ready={ready} passMark={`${PASS_PERCENT}%`} />
         </VStack>
       </View>
 

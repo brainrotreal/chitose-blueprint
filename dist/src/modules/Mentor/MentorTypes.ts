@@ -19,6 +19,8 @@ export interface MentorResponse {
   links?: { route: string; label: string }[];
   /** How many times Saku opened past work to answer. */
   looked?: number;
+  /** Lessons Saku made or edited to answer. */
+  changed?: import("../../ai/saku/Lessons").LessonChange[];
   /** What Saku decided to do this turn (already applied). */
   actions?: import("../../ai/saku/SakuTypes").SakuAction[];
 }

@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { auth } from "../../services/FirebaseConfig";
 import { SettingsService } from "../../services/SettingsService";
+import type { LessonChange } from "./Lessons";
 import type { SakuAction } from "./SakuTypes";
 import type { GradedModule } from "./SakuWork";
 
@@ -31,6 +32,8 @@ export interface CloudTurnResponse {
   actions: SakuAction[];
   /** Lookups in the user's past work. Missing on older Workers. */
   looked?: number;
+  /** Lessons Saku made or edited. Missing on older Workers. */
+  changed?: LessonChange[];
   model: string;
 }
 
@@ -59,7 +62,7 @@ async function post<T>(path: string, body: unknown, timeoutMs: number): Promise<
 
 /** One chat turn on Claude via the Cloudflare Worker (dist/worker). The API key never leaves the server. */
 export function cloudTurn(req: CloudTurnRequest): Promise<CloudTurnResponse> {
-  return post<CloudTurnResponse>("/turn", req, 100_000);
+  return post<CloudTurnResponse>("/turn", req, 180_000);
 }
 
 /** Marks an exercise. The result is unchecked: pass it through validateGrade. */

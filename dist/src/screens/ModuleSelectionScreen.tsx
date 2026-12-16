@@ -70,7 +70,7 @@ export default function ModuleSelectionScreen({ navigation }: { navigation: any 
                       <Text className="text-typography-700 mt-1">{m.description}</Text>
                     </View>
                     <Text className="text-xs text-typography-600">
-                      Level {m.difficulty}/5
+                      Difficulty {m.difficulty}/5
                     </Text>
                   </HStack>
 

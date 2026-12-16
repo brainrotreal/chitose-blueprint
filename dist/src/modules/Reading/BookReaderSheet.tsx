@@ -5,7 +5,7 @@ import { VStack } from "@/components/ui/vstack";
 import { HStack } from "@/components/ui/hstack";
 import { Button, ButtonText } from "@/components/ui/button";
 import { SheetScreen } from "../../components/ui/SheetScreen";
-import { minutesToRead } from "./ReadingService";
+import { minutesToRead, SAKU_AUTHOR } from "./ReadingService";
 import type { Book, BookPart } from "./ReadingTypes";
 
 interface BookReaderSheetProps {
@@ -48,7 +48,9 @@ export function BookReaderSheet({ visible, book, part, onClose, onStartQuiz }: B
             </Text>
             <Text className="text-typography-800">{book.whyRead}</Text>
             <Text className="text-xs text-typography-600">
-              This passage was written for this app to explore the book's ideas. It isn't an excerpt from the book.
+              {book.author === SAKU_AUTHOR
+                ? "Saku wrote this passage for you."
+                : "This passage was written for this app to explore the book's ideas. It isn't an excerpt from the book."}
             </Text>
           </VStack>
         </Card>

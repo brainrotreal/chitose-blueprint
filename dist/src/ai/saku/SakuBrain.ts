@@ -38,7 +38,7 @@ export class SakuBrain {
         });
         if (!res.reply) throw new Error("empty reply");
         const actions = validateActions(res.actions);
-        result = { reply: res.reply, actions, links: linksFrom(actions), usedModel: true, looked: res.looked ?? 0 };
+        result = { reply: res.reply, actions, links: linksFrom(actions), usedModel: true, looked: res.looked ?? 0, changed: res.changed ?? [] };
       } catch (e) {
         console.warn("[Saku] cloud turn failed, using local brain", e);
         result = await this.localTurn(uid, userText, recalled);
@@ -95,7 +95,7 @@ export class SakuBrain {
     let reply: string;
 
     const past = await this.lookUpWork(uid, t).catch(() => null);
-    if (past) return { reply: past, actions, links: [], usedModel: false, looked: 1 };
+    if (past) return { reply: past, actions, links: [], usedModel: false, looked: 1, changed: [] };
 
     if (/\b(nervous|anxious|scared|afraid)\b/.test(t)) {
       reply =
@@ -114,7 +114,7 @@ export class SakuBrain {
     } else {
       reply = "Give me three things: the situation, the outcome you want, and what you tried last time. Then we choose one clean next move.";
     }
-    return { reply, actions, links: linksFrom(actions), usedModel: false, looked: 0 };
+    return { reply, actions, links: linksFrom(actions), usedModel: false, looked: 0, changed: [] };
   }
 
   /** Write the validated actions. Returns nothing: effects are visible in memory, intents and the directive. */

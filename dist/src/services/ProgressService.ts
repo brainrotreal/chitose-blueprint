@@ -1,9 +1,11 @@
 import { db } from "./FirebaseConfig";
 import {
   addDoc,
+  arrayUnion,
   collection,
   doc,
   getDoc,
+  onSnapshot,
   setDoc,
   writeBatch,
 } from "firebase/firestore";
@@ -72,6 +74,19 @@ export class ProgressService {
     const ref = doc(db, "users", uid, "moduleProgress", moduleId);
     const snap = await getDoc(ref);
     return snap.exists() ? (snap.data() as ModuleProgress) : null;
+  }
+
+  /** Lessons passed at least once. They stay passed, whatever later attempts score. */
+  async markPassed(uid: string, moduleId: ModuleId, lessonIds: string[]): Promise<void> {
+    await setDoc(doc(db, "users", uid, "moduleProgress", moduleId), { passed: arrayUnion(...lessonIds) }, { merge: true });
+  }
+
+  watchPassed(uid: string, moduleId: ModuleId, onChange: (ids: string[]) => void, onError: (e: unknown) => void): () => void {
+    return onSnapshot(
+      doc(db, "users", uid, "moduleProgress", moduleId),
+      (snap) => onChange((snap.data() as Partial<ModuleProgress> | undefined)?.passed ?? []),
+      onError
+    );
   }
 
   /** Counts one finished rep: module progress, XP, level and streak. */

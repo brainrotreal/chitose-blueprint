@@ -15,6 +15,8 @@ import { useSaku } from "../../ai/saku/SakuRuntime";
 import { PastWorkSheet } from "../../components/work/PastWorkSheet";
 import { RehearsalSheet } from "./RehearsalSheet";
 import type { SakuAction } from "../../ai/saku/SakuTypes";
+import type { LessonChange } from "../../ai/saku/Lessons";
+import { MODULES } from "../ModuleRegistry";
 
 const SESSION_ID = "default";
 
@@ -31,9 +33,13 @@ const STARTERS = [
 ];
 
 /** One short line describing what Saku did on its own this turn, so its autonomy is visible. */
-function describeActions(actions: SakuAction[] = [], looked = 0): string | null {
+function describeActions(actions: SakuAction[] = [], looked = 0, changed: LessonChange[] = []): string | null {
   const parts: string[] = [];
   if (looked) parts.push("looked through your past work");
+  for (const c of changed) {
+    const where = MODULES.find((m) => m.id === c.module)?.title ?? c.module;
+    parts.push(c.locked ? `prepared something for a locked level of ${where}` : `${c.isNew ? "added" : "rewrote"} "${c.title}" in ${where}`);
+  }
   const remembered = actions.filter((a) => a.type === "remember").length;
   if (remembered) parts.push(`remembered ${remembered} thing${remembered === 1 ? "" : "s"}`);
   if (actions.some((a) => a.type === "schedule_follow_up")) parts.push("scheduled a follow-up");
@@ -95,7 +101,7 @@ export default function ChatbotScreen({ navigation }: { navigation: any }) {
         links: resp.links?.length ? resp.links : undefined,
       };
       setMessages((prev) => [...prev, sakuMsg]);
-      const note = describeActions(resp.actions, resp.looked);
+      const note = describeActions(resp.actions, resp.looked, resp.changed);
       if (note) setNotes((n) => ({ ...n, [sakuMsg.timestamp]: note }));
       await mentorService.saveMessage(uid, SESSION_ID, sakuMsg);
 
