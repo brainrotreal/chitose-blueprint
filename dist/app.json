@@ -30,6 +30,7 @@
             "favicon": "./src/assets/images/favicon.png"
         },
         "extra": {
+            "sakuUrl": "",
             "eas": {
                 "projectId": "your-expo-project-id"
             }

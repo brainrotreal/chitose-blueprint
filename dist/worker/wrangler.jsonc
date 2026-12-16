@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "saku",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["*/30 * * * *"] },
+  "vars": { "FIREBASE_PROJECT_ID": "chitoseblueprint" }
+  // Secrets, set with `npx wrangler secret put <NAME>`, never in this file:
+  //   ANTHROPIC_API_KEY, FIREBASE_SERVICE_ACCOUNT (the whole JSON key)
+}
