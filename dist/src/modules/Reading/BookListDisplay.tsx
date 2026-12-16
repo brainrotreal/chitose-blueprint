@@ -10,13 +10,14 @@ import type { Book, BookPart } from "./ReadingTypes";
 
 interface BookListDisplayProps {
   books: Book[];
+  disabled: boolean;
   currentBookId: string;
   /** Best quiz score per part id. */
   best: Record<string, number>;
   onRead: (book: Book, part: BookPart) => void;
 }
 
-export function BookListDisplay({ books, currentBookId, best, onRead }: BookListDisplayProps) {
+export function BookListDisplay({ books, disabled, currentBookId, best, onRead }: BookListDisplayProps) {
   return (
     <VStack space="md">
       {books.map((book) => (
@@ -42,7 +43,7 @@ export function BookListDisplay({ books, currentBookId, best, onRead }: BookList
                     {minutesToRead(part)} min{best[part.id] !== undefined ? ` • Best quiz ${best[part.id]}%` : ""}
                   </Text>
                 </View>
-                <Button action="primary" variant="outline" size="sm" onPress={() => onRead(book, part)}>
+                <Button action="primary" variant="outline" size="sm" onPress={() => onRead(book, part)} isDisabled={disabled}>
                   <ButtonText>Read</ButtonText>
                 </Button>
               </HStack>

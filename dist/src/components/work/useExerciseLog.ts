@@ -32,8 +32,9 @@ export function useExerciseLog(uid: string | undefined, module: WorkModule) {
   return { items, best, loaded, reload };
 }
 
-/** The exercise to offer next: the first one never done, otherwise the one done longest ago. */
-export function nextUp<T>(all: T[], idOf: (x: T) => string, items: WorkItem[]): T {
-  const doneAt = (x: T) => items.find((i) => i.promptId === idOf(x))?.timestamp ?? 0;
-  return all.reduce((a, b) => (doneAt(b) < doneAt(a) ? b : a));
+/** The exercise to offer next: one not passed yet if there is any, and of those the one done longest ago or never. */
+export function nextUp<T extends { id: string }>(open: T[], items: WorkItem[], passed: ReadonlySet<string>): T {
+  const doneAt = (x: T) => items.find((i) => i.promptId === x.id)?.timestamp ?? 0;
+  const left = open.filter((x) => !passed.has(x.id));
+  return (left.length ? left : open).reduce((a, b) => (doneAt(b) < doneAt(a) ? b : a));
 }

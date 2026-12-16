@@ -4,6 +4,7 @@ import { cloudGrade, cloudModel } from "../ai/saku/SakuCloud";
 import {
   GradedModule,
   offlineGrade,
+  PASS_MARK,
   toWorkItem,
   validateGrade,
   WORK_COLLECTION,
@@ -11,6 +12,7 @@ import {
   WorkItem,
   WorkModule,
 } from "../ai/saku/SakuWork";
+import { ProgressService } from "./ProgressService";
 import { RepService } from "./RepService";
 import { XPRewardService } from "./XPRewardService";
 
@@ -39,6 +41,7 @@ function withTimeout<T>(p: Promise<T>, ms = SAVE_TIMEOUT_MS): Promise<T> {
 export class WorkService {
   private reps = new RepService();
   private xp = new XPRewardService();
+  private progress = new ProgressService();
 
   private col(uid: string, module: WorkModule) {
     return collection(db, "users", uid, WORK_COLLECTION[module]);
@@ -87,6 +90,10 @@ export class WorkService {
       await withTimeout(
         this.reps.complete(uid, { moduleId: item.module, score: grade.total, xp: xpAwarded, tags: grade.tags, title: item.title })
       ).catch((e) => console.warn("[Work] progress not recorded", e));
+    }
+    // Also when an older rep is graded again, so a better judgement can open a level.
+    if (grade.total >= PASS_MARK) {
+      await withTimeout(this.progress.markPassed(uid, item.module, [item.promptId])).catch((e) => console.warn("[Work] pass not recorded", e));
     }
     return { ...item, grade, xpAwarded };
   }

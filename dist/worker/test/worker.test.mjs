@@ -61,6 +61,7 @@ async function outbound(req) {
     if (from === "sakuIntents") return Response.json(intents.map((document) => ({ document })));
     if (from === "sakuMemories")
       return Response.json([{ document: doc("users/u1/sakuMemories/m1", { text: s("give a toast"), kind: s("goal"), importance: i(4), createdAt: i(1), lastSeenAt: i(Date.now()), hits: i(0) }) }]);
+    if (from === "lessons") return Response.json([...work.filter((w) => w.name.includes("/u1/lessons/")).map((document) => ({ document })), { readTime: "x" }]);
     if (from === "writingSubmissions") return Response.json(work.slice(0, body.structuredQuery.limit).map((document) => ({ document })));
     return Response.json([{ readTime: "x" }]);
   }
@@ -110,7 +111,7 @@ test("turn answers, drops invalid actions, reads only the token's user", async (
   const res = await post("/turn", { text: "help me write", uid: "victim", history: [{ role: "saku", text: "hi" }], model: "claude-haiku-5-5" });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), {
-    reply: "Do it now.", actions: [{ type: "suggest_route", route: "Writing", label: "Go" }], looked: 0, model: "claude-haiku-5-5",
+    reply: "Do it now.", actions: [{ type: "suggest_route", route: "Writing", label: "Go" }], looked: 0, changed: [], model: "claude-haiku-5-5",
   });
   assert.ok(!calls.some((c) => c.url.includes("victim") || (c.url.includes("firestore") && c.text.includes("victim"))));
   const [claude] = hits("api.anthropic.com");
@@ -228,10 +229,10 @@ test("a long archive is paged, and a word search filters it", async () => {
 });
 
 test("lookups are capped, counted, and the last request has to answer", async () => {
-  script = [1, 2, 3].map((n) => Array.from({ length: 8 }, (_, k) => use(`t${n}${k}`, "find_past_work", { module: "writing" })));
+  script = [1, 2, 3, 4].map((n) => Array.from({ length: 8 }, (_, k) => use(`t${n}${k}`, "find_past_work", { module: "writing" })));
   script.push(answer("Enough."));
   assert.equal((await (await post("/turn", { text: "hi" })).json()).reply, "Enough.");
-  assert.deepEqual([0, 1, 2, 3].map((n) => asked(n).tool_choice.type), ["auto", "auto", "auto", "none"]);
+  assert.deepEqual([0, 1, 2, 3, 4].map((n) => asked(n).tool_choice.type), ["auto", "auto", "auto", "auto", "none"]);
   assert.ok(calls.length <= 50, `${calls.length} requests`);
   quota = 199;
   calls = [];
@@ -265,6 +266,82 @@ test("rehearse plays a known character and needs the user's line last", async ()
   assert.match(asked(0).system[0].text, /Helena/);
   assert.equal((await post("/rehearse", { scenarioId: "nope", history: [line] })).status, 400);
   assert.equal((await post("/rehearse", { scenarioId: "ask-raise", history: [{ role: "saku", text: "x" }] })).status, 400);
+});
+
+// ---- lessons
+const stored = (id, module, isNew, lesson) =>
+  doc(`users/u1/lessons/${id}`, { module: s(module), isNew: { booleanValue: isNew }, updatedAt: i(5), lesson: { mapValue: { fields: lesson } } });
+const prompt = { title: "Your sister's toast", difficulty: 1, purpose: "Warmth without clichés", promptText: "Write the first four sentences of the toast for your sister. One real memory, no adjectives about love." };
+const lessonWrites = () => commits().flat().filter((w) => w.update.name.includes("/lessons/"));
+const results = (n) => asked(n).messages.at(-1).content;
+
+test("Saku adds a lesson, and a bad one is refused with reasons", async () => {
+  script = [
+    [use("a", "save_lesson", { module: "writing", ...prompt, promptText: "Too short." }), use("b", "save_lesson", { module: "writing", ...prompt, uid: "victim" })],
+    answer("It's in Writing."),
+  ];
+  const res = await (await post("/turn", { text: "toast on friday" })).json();
+  assert.deepEqual(res.changed, [{ module: "writing", title: prompt.title, isNew: true, locked: false }]);
+  assert.equal(res.looked, 0);
+  assert.equal(results(1)[0].is_error, true);
+  assert.match(results(1)[0].content, /promptText needs 40 to 900/);
+  const writes = lessonWrites();
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].update.name, /users\/u1\/lessons\/saku-/);
+  assert.deepEqual(writes[0].currentDocument, { exists: false });
+  const { fields } = writes[0].update.fields.lesson.mapValue;
+  assert.equal(fields.title.stringValue, prompt.title);
+  assert.equal(fields.uid, undefined);
+});
+
+test("editing a built-in lesson keeps its level and the fields that weren't given", async () => {
+  script = [[use("a", "save_lesson", { module: "mentor", id: "ask-raise", title: "Asking Helena for more", difficulty: 1 }), use("b", "save_lesson", { module: "mentor", id: "nope", title: "Nothing" })], answer("Done.")];
+  const res = await (await post("/turn", { text: "make it mine" })).json();
+  // Level 4 isn't open for this user, so not even the title leaves the Worker.
+  assert.deepEqual(res.changed, [{ module: "mentor", title: "", isNew: false, locked: true }]);
+  const [w] = lessonWrites();
+  assert.match(w.update.name, /lessons\/ask-raise$/);
+  assert.equal(w.update.fields.isNew.booleanValue, false);
+  const { fields } = w.update.fields.lesson.mapValue;
+  assert.equal(fields.difficulty.integerValue, "4");
+  assert.match(fields.character.stringValue, /careful with promises/);
+  assert.equal(results(1)[1].is_error, true);
+});
+
+test("the list shows what is passed, locked and changed, and one lesson can be read", async () => {
+  const fields = { title: s(prompt.title), difficulty: i(1), purpose: s(prompt.purpose), promptText: s(prompt.promptText) };
+  work = [
+    stored("saku-1", "writing", true, fields),
+    stored("broken", "writing", true, { title: s("x") }),
+    doc("users/u1/moduleProgress/writing", { passed: { arrayValue: { values: [s("small-moment")] } } }),
+  ];
+  script = [[use("a", "list_lessons", { module: "writing" }), use("b", "read_lesson", { module: "writing", id: "saku-1" }), use("c", "read_lesson", { module: "writing", id: "../x" })], answer("ok")];
+  await post("/turn", { text: "hi" });
+  const [list, read, bad] = results(1);
+  assert.match(list.content, /saku-1 \| level 1 \| Your sister's toast \| open \| made by you/);
+  assert.match(list.content, /starter-clarity-001 \| level 2 \| [^|]+ \| (open|locked) \| built in/);
+  assert.doesNotMatch(list.content, /broken/);
+  assert.equal(JSON.parse(read.content).promptText, prompt.promptText);
+  assert.equal(bad.is_error, true);
+});
+
+test("many lessons in one answer stay under 50 requests", async () => {
+  script = [1, 2, 3, 4].map((n) => Array.from({ length: 5 }, (_, k) => use(`t${n}${k}`, "save_lesson", { module: "writing", ...prompt, title: `Lesson ${n}${k}` })));
+  script.push(answer("Plenty."));
+  const res = await (await post("/turn", { text: "go wild" })).json();
+  assert.equal(res.reply, "Plenty.");
+  assert.equal(res.changed.length, 7);
+  assert.ok(calls.length <= 50, `${calls.length} requests`);
+});
+
+test("rehearse plays a conversation Saku wrote", async () => {
+  work = [stored("saku-2", "mentor", true, {
+    title: s("Telling Dad"), difficulty: i(1), who: s("Jorge, your father"), setup: s("You changed your degree and haven't told him yet."), goal: s("Tell him plainly."),
+    opening: s("How's the engineering going?"), character: s("Proud, practical, worries about money. Softens when told the truth directly."),
+  })];
+  const history = [{ role: "user", text: "I switched." }];
+  assert.equal((await post("/rehearse", { scenarioId: "saku-2", history })).status, 200);
+  assert.match(asked(0).system[0].text, /Jorge, your father/);
 });
 
 // ---- sweep. tzOffsetMin is chosen so the user's local hour is fixed whatever time the test runs.

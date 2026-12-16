@@ -38,7 +38,7 @@ export interface AskInput {
 }
 
 /** Rounds of lookups per answer. The request after the last one can't call tools, so it has to answer. */
-const MAX_TOOL_ROUNDS = 3;
+const MAX_TOOL_ROUNDS = 4;
 /** Lookups run per round, to stay inside the free plan's 50 outgoing requests. */
 const MAX_TOOLS_PER_ROUND = 5;
 
@@ -52,7 +52,7 @@ export interface AskResult {
 }
 
 export async function ask(apiKey: string, input: AskInput): Promise<AskResult> {
-  const anthropic = new Anthropic({ apiKey, maxRetries: input.maxRetries ?? 2, timeout: 60_000 });
+  const anthropic = new Anthropic({ apiKey, maxRetries: input.maxRetries ?? 2, timeout: 90_000 });
   const withFallback = input.model !== "claude-haiku-5-5";
   const { runTool } = input;
   const messages = [...input.messages];

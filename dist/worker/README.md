@@ -4,7 +4,7 @@ Replaces the Firebase Cloud Functions in `../functions`, which need the paid Bla
 
 | Route | What it does |
 |---|---|
-| `POST /turn` | One chat turn on Claude Sonnet 5.5 (or Haiku 5.5). Recalls memories, looks up past exercises when it needs to, answers, proposes actions. The app validates and applies them. |
+| `POST /turn` | One chat turn on Claude Sonnet 5.5 (or Haiku 5.5). Recalls memories, looks up past exercises when it needs to, adds or edits lessons, answers, proposes actions. The app validates and applies them. |
 | `POST /voice` | Rephrases an in-app nudge in Saku's voice (Claude Haiku 5.5). |
 | `POST /grade` | Marks a writing, eloquence or social exercise, or a rehearsal. The app saves the exercise first and stores the grade with it. |
 | `POST /rehearse` | The other person's next line in a rehearsed conversation (Mentor). |
@@ -12,9 +12,11 @@ Replaces the Firebase Cloud Functions in `../functions`, which need the paid Bla
 
 In `/turn`, Saku has two read-only tools, `find_past_work` and `read_past_work`. They read the signed-in user's saved exercises in Firestore (`writingSubmissions`, `eloquenceExercises`, `socialObservations`, `cadenceSessions`, `rehearsals`).
 
+It also has `list_lessons`, `read_lesson` and `save_lesson`. Lessons Saku makes or edits are checked against the rules in `Lessons.ts` and saved at `users/{uid}/lessons/{id}`, at most 100 per user. An edited built-in lesson is stored under its own id, so deleting that document brings the original back. The app has a button for it.
+
 Requests need `Authorization: Bearer <Firebase ID token>`. The app uses its offline brain whenever the Worker can't be reached.
 
-The pure Saku code (`SakuPolicy`, `SakuWork`, `RehearsalScenarios`, `ImpulseEngine`, `SakuText`, `SakuTypes`) is imported straight from `../src/ai/saku`, so redeploy after changing it.
+The pure Saku code (`SakuPolicy`, `SakuWork`, `Lessons`, `RehearsalScenarios`, `ImpulseEngine`, `SakuText`, `SakuTypes`) is imported straight from `../src/ai/saku`, and the built-in lessons from `../src/modules/catalog.ts`. Redeploy after changing any of them.
 
 ## Deploy (from `dist/worker`)
 
@@ -32,7 +34,7 @@ The key file comes from Firebase console > Project settings > Service accounts >
 
 ## Limits
 
-- 200 Claude calls a day per user (`DAILY_CALL_LIMIT` in `src/saku.ts`), counted in `sakuUsage/{uid}_{day}`. An answer with lookups uses up to 4 of them.
+- 200 Claude calls a day per user (`DAILY_CALL_LIMIT` in `src/saku.ts`), counted in `sakuUsage/{uid}_{day}`. An answer with lookups uses up to 5 of them.
 - The free plan allows 50 outgoing requests and 10 ms of CPU per run. The sweep stops before the request limit, which is 5 nudges per run at worst. Each run reads one Firestore document per user, plus the data of users it visits.
 
 ## Check it

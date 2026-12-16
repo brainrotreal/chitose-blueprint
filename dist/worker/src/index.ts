@@ -1,7 +1,7 @@
 /**
  * Saku's cloud brain (Cloudflare Worker, free plan).
  *
- *   POST /turn      one chat turn on Claude: recalls memories, opens past exercises, answers, proposes actions
+ *   POST /turn      one chat turn on Claude: recalls memories, opens past exercises, writes lessons, answers, proposes actions
  *   POST /grade     marks a finished exercise
  *   POST /rehearse  plays the other person in a rehearsed conversation
  *   POST /voice     rephrases an in-app nudge in Saku's voice (Claude Haiku)
@@ -9,7 +9,8 @@
  *
  * Rules:
  *  - the uid always comes from the verified Firebase ID token, never from the request body
- *  - the model only proposes actions; they are validated (validateActions) and the app applies them
+ *  - the model only proposes actions; they are validated (validateActions) and the app applies them.
+ *    Lessons are the exception: they are checked and saved here (lessons.ts), so Saku can correct a rejected one
  *  - the Anthropic key and the service account are Worker secrets and never reach the device
  */
 import { runWorkTool } from "./archive";
@@ -17,6 +18,7 @@ import { ask, pickChatModel, toMessages } from "./claude";
 import type { Env } from "./env";
 import { Firestore } from "./firestore";
 import { verifyUser } from "./google";
+import { loadLesson, runLessonTool } from "./lessons";
 import { consumeQuota, loadMemories, loadPendingIntents, voice } from "./saku";
 import { sweep } from "./sweep";
 import {
@@ -28,10 +30,13 @@ import {
   SAKU_REPLY_SCHEMA,
   validateActions,
 } from "../../src/ai/saku/SakuPolicy";
-import { findRehearsal, REHEARSAL_MAX_LINES, rehearsalSystem } from "../../src/ai/saku/RehearsalScenarios";
+import { LESSON_RULES, LESSON_TOOLS, LessonChange, LIST_LESSONS, SAVE_LESSON } from "../../src/ai/saku/Lessons";
+import { REHEARSAL_MAX_LINES, rehearsalSystem, RehearsalScenario } from "../../src/ai/saku/RehearsalScenarios";
 import { graderPrompt, graderSystem, gradeSchema, isGradedModule, validateGrade, WORK_TOOLS } from "../../src/ai/saku/SakuWork";
 
 const MAX_BODY_CHARS = 100_000;
+/** Firestore requests the tools may make in one answer. With everything else a turn does, this stays below the free plan's 50. */
+const TOOL_REQUESTS = 28;
 
 // Any origin is fine: access is decided by the bearer token, not by cookies.
 const CORS = {
@@ -93,25 +98,37 @@ async function turn(env: Env, db: Firestore, uid: string, body: Body) {
     db.getAll([`users/${uid}`]),
   ]);
 
+  const changed: LessonChange[] = [];
+  let looked = 0;
+  let requests = 0;
+  const runTool = async (name: string, input: unknown) => {
+    requests += name === SAVE_LESSON ? 4 : name === LIST_LESSONS ? 2 : 1;
+    if (requests > TOOL_REQUESTS) return { content: "That was the last one for this answer. Tell the user what is left, and do it next time.", isError: true };
+    if (LESSON_TOOLS.some((t) => t.name === name)) return runLessonTool(db, uid, name, input, changed);
+    looked++;
+    return runWorkTool(db, uid, name, input, tz);
+  };
+
   const res = await ask(env.ANTHROPIC_API_KEY, {
     model: pickChatModel(body.model),
-    maxTokens: 4000,
+    // Room for a reading passage with its quiz.
+    maxTokens: 8000,
     system: [
-      `${PERSONA}\n\n${ACTION_RULES}\n\n${PAST_WORK_RULES}`,
+      `${PERSONA}\n\n${ACTION_RULES}\n\n${PAST_WORK_RULES}\n\n${LESSON_RULES}`,
       buildTurnContext({ localTime, progress, recalled: recallMemories(memories, text, 10), intents }),
     ],
     messages: toMessages(history, text),
     schema: SAKU_REPLY_SCHEMA as unknown as Record<string, unknown>,
-    tools: WORK_TOOLS,
-    runTool: (name, input) => runWorkTool(db, uid, name, input, tz),
+    tools: [...WORK_TOOLS, ...LESSON_TOOLS],
+    runTool,
     mayContinue: () => consumeQuota(db, uid),
   });
   console.log("turn", { uid, model: res.model, refused: res.refused, tools: res.toolCalls, usage: res.usage });
-  if (!res.text) return { reply: null, actions: [], looked: 0, model: res.model };
+  if (!res.text) return { reply: null, actions: [], looked: 0, changed, model: res.model };
 
   const parsed = JSON.parse(res.text) as { reply?: unknown; actions?: unknown };
   const reply = typeof parsed.reply === "string" && parsed.reply.trim() ? parsed.reply.trim() : null;
-  return { reply, actions: validateActions(parsed.actions), looked: res.toolCalls.length, model: res.model };
+  return { reply, actions: validateActions(parsed.actions), looked, changed, model: res.model };
 }
 
 async function voiceNudge(env: Env, db: Firestore, uid: string, body: Body) {
@@ -140,8 +157,9 @@ async function grade(env: Env, db: Firestore, uid: string, body: Body) {
 }
 
 async function rehearse(env: Env, db: Firestore, uid: string, body: Body) {
-  const scenario = findRehearsal(body.scenarioId);
-  if (!scenario) throw new HttpError(400, "Unknown scenario.");
+  const found = await loadLesson(db, uid, "mentor", body.scenarioId);
+  if (!found) throw new HttpError(400, "Unknown scenario.");
+  const scenario = found.lesson as unknown as RehearsalScenario;
   const history = readHistory(body.history, REHEARSAL_MAX_LINES * 2 + 1);
   const latest = history.pop();
   if (latest?.role !== "user") throw new HttpError(400, "The last line must be the user's.");

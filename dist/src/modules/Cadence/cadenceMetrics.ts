@@ -17,6 +17,10 @@ export interface CadenceMeasure {
 
 const PAUSE_MS = 350;
 const MIN_RANGE_DB = 12;
+/** Nothing louder than this in a whole take means the microphone is muted or the wrong one is in use. */
+export const DEAD_MIC_DB = -80;
+/** A headset that cuts its own noise drops to total silence between words. Anything this far below the voice is just "quiet". */
+const DEEPEST_FLOOR_DB = 40;
 /** Outside this pace the script can't have been read in full. */
 const POSSIBLE_WPM: [number, number] = [45, 260];
 
@@ -30,9 +34,11 @@ export function measure(take: VoiceTake, words: number): CadenceMeasure | string
   const frameMs = take.durationMs / levels.length;
 
   const sorted = [...levels].sort((a, b) => a - b);
-  const floor = at(sorted, 0.05);
   const loud = at(sorted, 0.95);
-  if (loud - floor < MIN_RANGE_DB || loud < -55) {
+  // Only the difference between voice and room counts. How loud the voice arrives depends on the device's input volume.
+  if (loud < DEAD_MIC_DB) return "No sound reached me. Check that the microphone isn't muted and that the right one is chosen, then record again.";
+  const floor = Math.max(at(sorted, 0.05), loud - DEEPEST_FLOOR_DB);
+  if (loud - floor < MIN_RANGE_DB) {
     return "I couldn't tell your voice from the background. Move closer to the microphone, or find a quieter room.";
   }
   const threshold = floor + (loud - floor) * 0.4;

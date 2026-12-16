@@ -50,6 +50,6 @@ export class MentorService {
       trimmed,
       history.map((h) => ({ role: h.role, text: h.text }))
     );
-    return { visibleMessage: turn.reply, links: turn.links, actions: turn.actions, looked: turn.looked };
+    return { visibleMessage: turn.reply, links: turn.links, actions: turn.actions, looked: turn.looked, changed: turn.changed };
   }
 }

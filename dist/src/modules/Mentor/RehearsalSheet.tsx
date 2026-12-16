@@ -8,6 +8,9 @@ import { Button, ButtonText } from "@/components/ui/button";
 import { Textarea, TextareaInput } from "@/components/ui/textarea";
 import { SheetScreen } from "../../components/ui/SheetScreen";
 import { GradeCard } from "../../components/work/GradeCard";
+import { CurriculumCards } from "../../components/work/CurriculumCards";
+import { useCurriculum } from "../../components/work/useCurriculum";
+import { useExerciseLog } from "../../components/work/useExerciseLog";
 import { WorkService } from "../../services/WorkService";
 import { cloudModel, cloudRehearse } from "../../ai/saku/SakuCloud";
 import { REHEARSAL_MAX_LINES, REHEARSALS, RehearsalScenario } from "../../ai/saku/RehearsalScenarios";
@@ -29,6 +32,8 @@ const briefOf = (s: RehearsalScenario) => `${s.setup}\nTalking to: ${s.who}.\nYo
 /** Practise a hard conversation: Saku plays the other person, then marks the user's side of it. */
 export function RehearsalSheet({ visible, uid, onClose, onOpenPast }: RehearsalSheetProps) {
   const work = useMemo(() => new WorkService(), []);
+  const { best, loaded, reload } = useExerciseLog(uid, "mentor");
+  const { open, levels, changes, ready } = useCurriculum(uid, "mentor", REHEARSALS, best, loaded);
   const [scenario, setScenario] = useState<RehearsalScenario | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [draft, setDraft] = useState("");
@@ -101,6 +106,7 @@ export function RehearsalSheet({ visible, uid, onClose, onOpenPast }: RehearsalS
         userText: lines.map((l) => `${l.role === "user" ? REHEARSAL_USER : `${name}: `}${l.text.replace(/\s*\n+\s*/g, " ")}`).join("\n"),
       });
       const graded = await work.grade(uid, saved);
+      reload();
       if (take.current === mine) setResult(graded);
     } catch (e) {
       console.warn("[Rehearsal] save failed", e);
@@ -157,22 +163,23 @@ export function RehearsalSheet({ visible, uid, onClose, onOpenPast }: RehearsalS
               <ButtonText>Past</ButtonText>
             </Button>
           </HStack>
-          {REHEARSALS.map((s) => (
+          {open.map((s) => (
             <Card key={s.id} className="p-4 bg-background-100">
               <VStack space="sm">
                 <HStack className="justify-between items-start">
                   <Text className="flex-1 pr-3 font-bold text-typography-950">{s.title}</Text>
-                  <Text className="text-xs text-typography-600">Level {s.difficulty}/5</Text>
+                  <Text className="text-xs text-typography-600">Level {s.difficulty}/5{best[s.id] !== undefined ? ` • Best ${best[s.id]}/100` : ""}</Text>
                 </HStack>
                 <Text className="text-typography-800 leading-6">{s.setup}</Text>
                 <HStack className="justify-end">
-                  <Button action="secondary" size="sm" onPress={() => begin(s)} isDisabled={!uid}>
+                  <Button action="secondary" size="sm" onPress={() => begin(s)} isDisabled={!ready}>
                     <ButtonText>Start</ButtonText>
                   </Button>
                 </HStack>
               </VStack>
             </Card>
           ))}
+          <CurriculumCards uid={uid} levels={levels} changes={changes} ready={ready} />
         </VStack>
       ) : (
         <VStack space="md">
