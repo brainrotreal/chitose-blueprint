@@ -19,7 +19,7 @@ const MAX_MS = 120_000;
 /** Long enough to have started speaking. */
 const LISTEN_MS = 3000;
 /** A voice rises at least this far above the room. */
-const VOICE_DB = 10;
+const VOICE_DB = 6;
 
 interface RecordSheetProps {
   visible: boolean;
@@ -30,7 +30,7 @@ interface RecordSheetProps {
   onNext: () => void;
 }
 
-type Phase = "ready" | "starting" | "recording" | "recorded" | "saving" | "done";
+type Phase = "ready" | "starting" | "recording" | "cleaning" | "recorded" | "saving" | "done";
 
 /** Which line the reader should be on after `ms`, at the middle of the target pace. */
 function lineAt(x: CadenceExercise, ms: number): number {
@@ -63,6 +63,7 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
   const range = useRef({ low: 0, high: -100 });
   const startedAt = useRef(0);
   const shown = useRef(false);
+  const takes = useRef(0);
   const workId = useRef<string | null>(null);
   const player = useRef<ReturnType<typeof createAudioPlayer> | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -83,6 +84,7 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
     workId.current = null;
     return () => {
       shown.current = false;
+      takes.current++;
       cancel();
       stopPlayback();
     };
@@ -137,10 +139,15 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
   }
 
   async function finish() {
+    const mine = ++takes.current;
+    setPhase("cleaning");
     try {
-      setTake(await stop());
+      const done = await stop();
+      if (mine !== takes.current) return; // the sheet was closed or moved to another script meanwhile
+      setTake(done);
       setPhase("recorded");
     } catch (e) {
+      if (mine !== takes.current) return;
       console.warn("[Cadence] stop failed", e);
       setPhase("ready");
       setNotice("The recording was lost. Try once more.");
@@ -235,8 +242,8 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
             <ButtonText>{guide ? "Pace guide on" : "Pace guide off"}</ButtonText>
           </Button>
         )}
-        <Button action="secondary" onPress={phase === "recording" ? finish : record} isDisabled={!uid || phase === "starting"}>
-          <ButtonText>{phase === "recording" ? "Stop" : phase === "starting" ? "Starting..." : "Record"}</ButtonText>
+        <Button action="secondary" onPress={phase === "recording" ? finish : record} isDisabled={!uid || phase === "starting" || phase === "cleaning"}>
+          <ButtonText>{phase === "recording" ? "Stop" : phase === "starting" ? "Starting..." : phase === "cleaning" ? "Removing noise..." : "Record"}</ButtonText>
         </Button>
       </HStack>
     );
@@ -281,14 +288,14 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
             ) : (
               <Text className="text-typography-700">{exercise.tip}</Text>
             )}
-            {micName && phase !== "starting" && phase !== "saving" && !micList ? (
+            {micName && phase !== "starting" && phase !== "cleaning" && phase !== "saving" && !micList ? (
               <HStack>
                 <Button action="primary" variant="outline" size="sm" onPress={changeMic}>
                   <ButtonText>Change microphone</ButtonText>
                 </Button>
               </HStack>
             ) : null}
-            {micList?.length && phase !== "recording" ? (
+            {micList?.length && phase !== "recording" && phase !== "cleaning" ? (
               <VStack space="sm">
                 <Text className="text-sm text-typography-600">Choose a microphone, then record.</Text>
                 {micList.map((m) => (
@@ -318,6 +325,9 @@ export function RecordSheet({ visible, uid, exercise, onClose, onChanged, onNext
                 </Text>
               ))}
             </VStack>
+            {phase === "recorded" && take?.cleaned ? (
+              <Text className="text-sm text-typography-600">I took out the background noise. Press Listen to hear it.</Text>
+            ) : null}
             <Text className="text-xs text-typography-600">
               Read the whole script once and pause after each line. The recording stays on this device. Only the measurements are saved.
             </Text>

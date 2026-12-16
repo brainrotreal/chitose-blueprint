@@ -16,4 +16,6 @@ export interface VoiceTake {
   durationMs: number;
   /** Loudness in dBFS (0 is the loudest possible), evenly spaced over the recording. */
   levels: number[];
+  /** Background noise was taken out, of both the sound and the levels. */
+  cleaned?: boolean;
 }

@@ -18,6 +18,7 @@ export interface VoiceRecorder {
   mics(): Promise<Mic[]>;
   /** Used from the next recording on, and remembered. */
   chooseMic(id: string): void;
+  /** On the web this also takes out background noise, which can take a few seconds for a long take. */
   stop(): Promise<VoiceTake>;
   /** Stops and throws the recording away. Safe to call at any time. */
   cancel(): void;

@@ -33,6 +33,22 @@ async function openMic(media: any) {
   }
 }
 
+/** The take without background noise, or null when it has to be used as it was recorded. */
+async function clean(recording: any): Promise<Pick<VoiceTake, "durationMs" | "levels"> & { audio: any } | null> {
+  try {
+    // Loaded on first use, so the rest of the app doesn't carry it.
+    const { RATE, levelsOf, removeNoise, toWav } = await import("./noiseReduction");
+    const decoder = new web.OfflineAudioContext(1, 1, RATE);
+    const sound = await decoder.decodeAudioData(await recording.arrayBuffer());
+    const pcm = await removeNoise(sound.getChannelData(0));
+    if (!pcm) return null;
+    return { durationMs: (pcm.length / RATE) * 1000, levels: levelsOf(pcm), audio: new web.Blob([toWav(pcm)], { type: "audio/wav" }) };
+  } catch (e) {
+    console.warn("[Cadence] noise reduction failed", e);
+    return null;
+  }
+}
+
 interface Session {
   recorder: any;
   context: any;
@@ -70,12 +86,8 @@ export function useVoiceRecorder(): VoiceRecorder {
     source.connect(analyser);
     const samples = new Float32Array(analyser.fftSize);
 
-    // Only what you hear back is made louder. The measuring uses the untouched signal above.
-    const boost = context.createGain();
-    boost.gain.value = 4;
-    const out = context.createMediaStreamDestination();
-    source.connect(boost).connect(context.createDynamicsCompressor()).connect(out);
-    const recorder = new web.MediaRecorder(out.stream);
+    // Recorded untouched. Noise reduction evens out the loudness afterwards.
+    const recorder = new web.MediaRecorder(stream, { audioBitsPerSecond: 128_000 });
     const chunks: any[] = [];
     const levels: number[] = [];
     recorder.ondataavailable = (e: any) => chunks.push(e.data);
@@ -117,8 +129,15 @@ export function useVoiceRecorder(): VoiceRecorder {
     });
     release(s);
     if (lastUri.current) web.URL.revokeObjectURL(lastUri.current);
-    lastUri.current = web.URL.createObjectURL(new web.Blob(s.chunks, { type: s.recorder.mimeType }));
-    return { uri: lastUri.current, durationMs, levels: s.levels };
+    const recording = new web.Blob(s.chunks, { type: s.recorder.mimeType });
+    const cleaned = await clean(recording);
+    lastUri.current = web.URL.createObjectURL(cleaned?.audio ?? recording);
+    return {
+      uri: lastUri.current,
+      durationMs: cleaned?.durationMs ?? durationMs,
+      levels: cleaned?.levels ?? s.levels,
+      cleaned: !!cleaned,
+    };
   }, [release]);
 
   const cancel = useCallback(() => {
