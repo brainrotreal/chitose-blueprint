@@ -8,16 +8,9 @@ import {
     signOut,
 } from "firebase/auth";
 
-import {
-    doc,
-    getDoc,
-    setDoc,
-} from "firebase/firestore";
+import { doc, onSnapshot, setDoc } from "firebase/firestore";
 
 import { AppUser, UserProgress } from "../types/DataTypes";
-import { Alert } from "react-native";
-
-const EmailRegx = new RegExp("^[\\w-\\.]+@([\\w-]+\\.)+[\\w-]{2,4}$");
 
 // -------------------------------
 // Types
@@ -51,19 +44,35 @@ export function useUserStore() {
     return context;
 }
 
-// -------------------------------
-// Load progress from Firestore
-// -------------------------------
+const newProgress = (): UserProgress => ({
+    xp: 0,
+    level: 1,
+    streak: 0,
+    lastActiveDate: new Date().toISOString(),
+    language: "English",
+    createdAt: Date.now(),
+});
 
-async function loadUserProgress(uid: string) {
-    const ref = doc(db, "users", uid);
-    const snap = await getDoc(ref);
-
-    if (!snap.exists()) {
-        return null;
+/** What went wrong, in words for the sign-in screens. */
+export function signInError(e: unknown): string {
+    switch ((e as { code?: string } | null)?.code) {
+        case "auth/invalid-email":
+            return "That email address doesn't look right.";
+        case "auth/invalid-credential":
+        case "auth/user-not-found":
+        case "auth/wrong-password":
+            return "Email or password is wrong.";
+        case "auth/email-already-in-use":
+            return "There is already an account with this email. Log in instead.";
+        case "auth/weak-password":
+            return "Use at least 6 characters for the password.";
+        case "auth/too-many-requests":
+            return "Too many attempts. Wait a few minutes and try again.";
+        case "auth/network-request-failed":
+            return "No connection. Check your internet and try again.";
+        default:
+            return "That didn't work. Try again in a moment.";
     }
-
-    return snap.data() as UserProgress;
 }
 
 // -------------------------------
@@ -75,68 +84,50 @@ export function UserProvider({ children }: { children: ReactNode }) {
     const [loading, setLoading] = useState<boolean>(true);
 
     useEffect(() => {
-        const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+        let stopWatching = () => {};
+        const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+            stopWatching();
             if (!firebaseUser) {
                 setUser(null);
                 setLoading(false);
                 return;
             }
 
-            const progress = await loadUserProgress(firebaseUser.uid);
-
-            let userProgress = progress;
-
-            if (!userProgress) {
-            userProgress = {
-                xp: 0,
-                level: 1,
-                streak: 0,
-                lastActiveDate: new Date().toISOString(),
-                language: "English",
-                createdAt: Date.now(),
+            const show = (progress: UserProgress) => {
+                setUser({ auth: firebaseUser, progress });
+                setLoading(false);
             };
-            await setDoc(doc(db, "users", firebaseUser.uid), userProgress);
-            }
-
-            const appUser: AppUser = {
-                auth: firebaseUser,
-                progress: userProgress,
-            };
-
-            setUser(appUser);
-            setLoading(false);
+            const ref = doc(db, "users", firebaseUser.uid);
+            // Watched, so XP and streak are up to date on every screen as soon as a rep is recorded.
+            stopWatching = onSnapshot(
+                ref,
+                (snap) => {
+                    const data = snap.data() as Partial<UserProgress> | undefined;
+                    show({ ...newProgress(), ...data });
+                    // Only the server can say that the account is new. Offline, an empty cache looks the same.
+                    if (!snap.metadata.fromCache && typeof data?.createdAt !== "number") {
+                        setDoc(ref, { ...newProgress(), ...data }, { merge: true }).catch((e) => console.warn("[User] setup failed", e));
+                    }
+                },
+                (e) => {
+                    console.warn("[User] progress unavailable", e);
+                    show(newProgress());
+                }
+            );
         });
 
-        return () => unsub();
+        return () => {
+            stopWatching();
+            unsub();
+        };
     }, []);
 
     async function register(email: string, password: string) {
-        if (!EmailRegx.test(email)) {
-            Alert.alert("Please enter a valid email address.");
-            return;
-        }
-        const result = await createUserWithEmailAndPassword(auth, email, password);
-        const firebaseUser = result.user;
-
-        const defaultProgress: UserProgress = {
-            xp: 0,
-            level: 1,
-            streak: 0,
-            lastActiveDate: new Date().toISOString(),
-            language: "English",
-            createdAt: Date.now(),
-        };
-
-        await setDoc(doc(db, "users", firebaseUser.uid), defaultProgress);
+        await createUserWithEmailAndPassword(auth, email.trim(), password);
     }
 
     async function login(email: string, password: string) {
-        try {
-            await signInWithEmailAndPassword(auth, email, password);
-        } catch (e) {
-            Alert.alert("Login failed. Please check your credentials.");
-            throw e;
-        }
+        await signInWithEmailAndPassword(auth, email.trim(), password);
     }
 
     async function logout() {

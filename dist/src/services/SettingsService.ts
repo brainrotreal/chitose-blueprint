@@ -1,4 +1,5 @@
 import { db } from "./FirebaseConfig";
+import { SakuStore } from "../ai/saku/SakuStore";
 import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 
 export interface UserSettings {
@@ -7,7 +8,11 @@ export interface UserSettings {
   selectedModel: string;
   hasApiKey: boolean;
   proactiveModeEnabled: boolean;
+  /** Saku may reach out on its own (nudges, follow-ups). On by default. */
+  sakuProactive: boolean;
   notificationPreference: "off" | "important" | "all";
+  /** The book open on the reading shelf. */
+  currentBookId?: string;
   updatedAt: number;
 }
 
@@ -17,6 +22,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   selectedModel: "placeholder",
   hasApiKey: false,
   proactiveModeEnabled: false,
+  sakuProactive: true,
   notificationPreference: "important",
   updatedAt: Date.now(),
 };
@@ -38,6 +44,7 @@ export class SettingsService {
   }
 
   async clearAIMemory(uid: string): Promise<void> {
+    await new SakuStore().forgetAll(uid);
     const ref = doc(db, "users", uid);
     await updateDoc(ref, {
       "aiMemory.patternsDetected": [],

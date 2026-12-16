@@ -3,21 +3,25 @@ import { View } from "@/components/ui/view";
 import { Input, InputField } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { Button, ButtonText } from "@/components/ui/button";
-// import { View, Input, Button, Text } from "@gluestack-ui/themed";
-import { config } from "../../components/ui/gluestack-ui-provider/config"; // adjust path
-import { useUserStore } from "../store/UserStore";
+import { signInError, useUserStore } from "../store/UserStore";
 
 export default function RegisterScreen({ goToLogin }) {
   const { register } = useUserStore();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleRegister() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
     try {
       await register(email, password);
     } catch (e) {
-      console.log("Register error:", e);
+      setError(signInError(e));
+      setBusy(false);
     }
   }
 
@@ -33,6 +37,10 @@ export default function RegisterScreen({ goToLogin }) {
           placeholderTextColor="#999"
           value={email}
           onChangeText={setEmail}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          autoComplete="email"
         />
       </Input>
 
@@ -43,11 +51,16 @@ export default function RegisterScreen({ goToLogin }) {
           secureTextEntry
           value={password}
           onChangeText={setPassword}
+          autoCapitalize="none"
+          autoComplete="new-password"
+          onSubmitEditing={handleRegister}
         />
       </Input>
 
-      <Button className="bg-secondary-500 m-[25px]" onPress={handleRegister} action="primary" variant="solid" size="xl">
-        <ButtonText className="text-typography-950 font-bold">Create Account</ButtonText>
+      {error ? <Text className="w-64 text-center text-typography-950">{error}</Text> : null}
+
+      <Button className="bg-secondary-500 m-[25px]" onPress={handleRegister} isDisabled={busy || !email.trim() || !password} action="primary" variant="solid" size="xl">
+        <ButtonText className="text-typography-950 font-bold">{busy ? "Creating..." : "Create Account"}</ButtonText>
       </Button>
 
       {/* Bottom navigation */}

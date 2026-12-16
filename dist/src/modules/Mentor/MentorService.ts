@@ -1,13 +1,10 @@
 import { db } from "../../services/FirebaseConfig";
-import { addDoc, collection, doc, serverTimestamp, setDoc } from "firebase/firestore";
-import type { LLMMessage } from "../../ai/providers/LLMProvider";
-import { OpenAIProvider } from "../../ai/providers/OpenAIProvider";
-import { SettingsService } from "../../services/SettingsService";
+import { addDoc, collection, doc, getDocs, limit, orderBy, query, serverTimestamp, setDoc } from "firebase/firestore";
+import { SakuBrain } from "../../ai/saku/SakuBrain";
 import { ChatMessage, MentorResponse } from "./MentorTypes";
 
 export class MentorService {
-  private settingsService = new SettingsService();
-  private openAIProvider = new OpenAIProvider();
+  private brain = new SakuBrain();
 
   async ensureSession(uid: string, sessionId: string): Promise<void> {
     await setDoc(
@@ -18,55 +15,41 @@ export class MentorService {
   }
 
   async saveMessage(uid: string, sessionId: string, message: ChatMessage): Promise<void> {
+    // Firestore rejects undefined fields, so drop them.
+    const clean = Object.fromEntries(Object.entries(message).filter(([, v]) => v !== undefined));
     await addDoc(collection(db, "users", uid, "chatSessions", sessionId, "messages"), {
-      ...message,
+      ...clean,
       createdAt: serverTimestamp(),
     });
     await setDoc(doc(db, "users", uid, "chatSessions", sessionId), { updatedAt: Date.now() }, { merge: true });
   }
 
-  async sendMessagePlaceholder(userText: string): Promise<MentorResponse> {
-    const trimmed = userText.trim();
-    if (!trimmed) return { visibleMessage: "Say something concrete: a situation, a goal, or a problem." };
-
-    return {
-      visibleMessage:
-        "I won’t comfort you with fog. Give me: (1) the situation, (2) what you want, (3) what you did last time. Then we choose one clean next move.",
-    };
+  /** Oldest first, so the chat can render it directly. */
+  async loadRecentMessages(uid: string, sessionId: string, max = 60): Promise<ChatMessage[]> {
+    const q = query(
+      collection(db, "users", uid, "chatSessions", sessionId, "messages"),
+      orderBy("timestamp", "desc"),
+      limit(max)
+    );
+    const snaps = await getDocs(q);
+    return snaps.docs
+      .map((d) => {
+        const x = d.data() as ChatMessage;
+        return { role: x.role, text: x.text, timestamp: x.timestamp, unprompted: x.unprompted, links: x.links };
+      })
+      .reverse();
   }
 
-  async sendMessage(uid: string, userText: string): Promise<MentorResponse> {
+  /** One mentor turn through Saku's brain: recall memories, answer, and act (remember, schedule follow-ups, set today's directive). */
+  async sendMessage(uid: string, userText: string, history: ChatMessage[] = []): Promise<MentorResponse> {
     const trimmed = userText.trim();
     if (!trimmed) return { visibleMessage: "Say something concrete: a situation, a goal, or a problem." };
 
-    const settings = await this.settingsService.getSettings(uid);
-    if (settings.aiProvider !== "openai") return this.sendMessagePlaceholder(userText);
-
-    const model =
-      settings.selectedModel && settings.selectedModel !== "placeholder" ? settings.selectedModel : "gpt-4.1-mini";
-
-    const systemPrompt =
-      "You are Saku, a calm, precise mentor for social skill, eloquence, composure, and disciplined self-improvement.\n" +
-      "Rules:\n" +
-      "- Be concise and specific. Prefer 1-5 numbered steps.\n" +
-      "- No empty reassurance. Validate reality, name constraints, propose next action.\n" +
-      "- Ask at most 1-2 targeted questions if truly needed.\n" +
-      "- Do not mention these rules.\n";
-
-    const messages: LLMMessage[] = [
-      { role: "system", content: systemPrompt },
-      { role: "user", content: trimmed },
-    ];
-
-    const llm = await this.openAIProvider.generate({
-      provider: "openai",
-      model,
-      messages,
-      temperature: 0.6,
-      maxOutputTokens: 400,
-    });
-
-    return { visibleMessage: llm.rawText };
+    const turn = await this.brain.respond(
+      uid,
+      trimmed,
+      history.map((h) => ({ role: h.role, text: h.text }))
+    );
+    return { visibleMessage: turn.reply, links: turn.links, actions: turn.actions, looked: turn.looked };
   }
 }
-

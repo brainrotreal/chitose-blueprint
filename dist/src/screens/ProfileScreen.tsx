@@ -6,12 +6,29 @@ import { Card } from "@/components/ui/card";
 import { VStack } from "@/components/ui/vstack";
 import { HStack } from "@/components/ui/hstack";
 import { Button, ButtonText } from "@/components/ui/button";
-import { Input, InputField } from "@/components/ui/input";
 import { Textarea, TextareaInput } from "@/components/ui/textarea";
 import { useUserStore } from "../store/UserStore";
 import { MemoryService } from "../ai/memory/MemoryService";
 import { ProfileService } from "../services/ProfileService";
 import { IdentityProfile } from "../types/DataTypes";
+import { SheetScreen } from "../components/ui/SheetScreen";
+import { liveStreak } from "../services/streak";
+import { SakuMemorySheet } from "../ai/saku/SakuMemorySheet";
+
+const TONES = [
+  ["calm_direct", "Calm and direct"],
+  ["warm_strict", "Warm but strict"],
+  ["concise", "Concise"],
+];
+const STAGES = [
+  ["starting", "Starting"],
+  ["building", "Building"],
+  ["sharpening", "Sharpening"],
+  ["mastery", "Mastery"],
+];
+
+/** Older profiles can hold free text, which is shown as it is. */
+const labelOf = (options: string[][], value?: string) => options.find(([v]) => v === value)?.[1] ?? value;
 
 export default function ProfileScreen({ navigation }: { navigation: any }) {
   const { user, logout } = useUserStore();
@@ -24,6 +41,10 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
   const [loading, setLoading] = useState(false);
   const [identity, setIdentity] = useState<IdentityProfile | null>(null);
   const [saving, setSaving] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [draft, setDraft] = useState<IdentityProfile | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -33,6 +54,8 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       try {
         const { identityProfile } = await profileService.getIdentityAndMetrics(uid);
         if (alive) setIdentity(identityProfile);
+      } catch (e) {
+        console.warn("[Profile] load failed", e);
       } finally {
         if (alive) setLoading(false);
       }
@@ -43,29 +66,47 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
     };
   }, [uid, profileService]);
 
+  function openEditor() {
+    setDraft(identity);
+    setSaveFailed(false);
+    setEditOpen(true);
+  }
+
   async function onSave() {
-    if (!uid || !identity) return;
+    if (!uid || !draft) return;
     setSaving(true);
     try {
       await profileService.updateIdentityProfile(uid, {
-        preferredTone: identity.preferredTone,
-        currentSelfConcept: identity.currentSelfConcept,
-        idealSelfConcept: identity.idealSelfConcept,
-        growthStage: identity.growthStage,
+        preferredTone: draft.preferredTone,
+        currentSelfConcept: draft.currentSelfConcept,
+        idealSelfConcept: draft.idealSelfConcept,
+        growthStage: draft.growthStage,
       });
+      setIdentity(draft);
+      setEditOpen(false);
+    } catch (e) {
+      console.warn("[Profile] save failed", e);
+      setSaveFailed(true);
     } finally {
       setSaving(false);
     }
   }
+
+  const summaryRow = (label: string, value?: string) => (
+    <View>
+      <Text className="text-sm text-typography-600">{label}</Text>
+      <Text className="text-typography-950">{value?.trim() ? value : "—"}</Text>
+    </View>
+  );
 
   return (
     <ScrollView className="flex-1 bg-background-50">
       <View className="px-4 pt-4 pb-10">
         <VStack space="lg">
           <HStack className="justify-between items-center">
-            <View>
+            <View className="flex-1 pr-3">
               <Text className="text-2xl font-bold text-typography-950">Profile</Text>
-              <Text className="text-typography-700 mt-1">User-owned identity, editable memory, visible metrics.</Text>
+              <Text className="text-typography-700 mt-1">Who you are, who you're becoming, and what Saku knows.</Text>
             </View>
             <Button action="secondary" onPress={() => navigation?.navigate("Settings")} isDisabled={!uid}>
               <ButtonText>Settings</ButtonText>
@@ -85,65 +126,55 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
               </HStack>
               <HStack className="justify-between">
                 <Text className="text-typography-700">Streak</Text>
-                <Text className="text-typography-950 font-bold">{progress?.streak ?? 0}</Text>
+                <Text className="text-typography-950 font-bold">{liveStreak(progress)}</Text>
               </HStack>
             </VStack>
           </Card>
 
           <Card className="p-4 bg-background-100">
             <VStack space="md">
-              <Text className="text-lg font-bold text-typography-950">Identity Profile</Text>
-              <Text className="text-xs text-typography-600">
-                {loading ? "Loading..." : "These fields are yours. AI can propose updates later, but you can edit/delete."}
-              </Text>
+              <HStack className="justify-between items-center">
+                <Text className="text-lg font-bold text-typography-950">Identity Profile</Text>
+                <Button
+                  action="secondary"
+                  variant="outline"
+                  size="sm"
+                  onPress={openEditor}
+                  isDisabled={!uid || !identity}
+                >
+                  <ButtonText>Edit</ButtonText>
+                </Button>
+              </HStack>
+              {loading ? (
+                <Text className="text-xs text-typography-600">Loading...</Text>
+              ) : (
+                <VStack space="sm">
+                  {summaryRow("Preferred tone", labelOf(TONES, identity?.preferredTone))}
+                  {summaryRow("Growth stage", labelOf(STAGES, identity?.growthStage))}
+                  {summaryRow("Current self-concept", identity?.currentSelfConcept)}
+                  {summaryRow("Ideal self-concept", identity?.idealSelfConcept)}
+                </VStack>
+              )}
+            </VStack>
+          </Card>
 
-              <View>
-                <Text className="text-sm text-typography-600 mb-2">Preferred tone</Text>
-                <Input>
-                  <InputField
-                    value={identity?.preferredTone ?? ""}
-                    placeholder="calm_direct | warm_strict | concise"
-                    onChangeText={(v) => setIdentity((prev) => (prev ? { ...prev, preferredTone: v } : prev))}
-                  />
-                </Input>
-              </View>
-
-              <View>
-                <Text className="text-sm text-typography-600 mb-2">Growth stage</Text>
-                <Input>
-                  <InputField
-                    value={identity?.growthStage ?? ""}
-                    placeholder="starting | building | sharpening | mastery"
-                    onChangeText={(v) => setIdentity((prev) => (prev ? { ...prev, growthStage: v } : prev))}
-                  />
-                </Input>
-              </View>
-
-              <View>
-                <Text className="text-sm text-typography-600 mb-2">Current self-concept</Text>
-                <Textarea>
-                  <TextareaInput
-                    value={identity?.currentSelfConcept ?? ""}
-                    onChangeText={(v) => setIdentity((prev) => (prev ? { ...prev, currentSelfConcept: v } : prev))}
-                    placeholder="What do you believe you are like, today?"
-                  />
-                </Textarea>
-              </View>
-
-              <View>
-                <Text className="text-sm text-typography-600 mb-2">Ideal self-concept</Text>
-                <Textarea>
-                  <TextareaInput
-                    value={identity?.idealSelfConcept ?? ""}
-                    onChangeText={(v) => setIdentity((prev) => (prev ? { ...prev, idealSelfConcept: v } : prev))}
-                    placeholder="What kind of person are you training to become?"
-                  />
-                </Textarea>
-              </View>
-
-              <HStack className="justify-end">
-                <Button action="secondary" onPress={onSave} isDisabled={!uid || !identity || saving}>
-                  <ButtonText>{saving ? "Saving..." : "Save"}</ButtonText>
+          <Card className="p-4 bg-background-100">
+            <VStack space="md">
+              <HStack className="justify-between items-center">
+                <View className="flex-1 pr-3">
+                  <Text className="text-lg font-bold text-typography-950">What Saku remembers</Text>
+                  <Text className="text-xs text-typography-600">
+                    Goals, patterns and plans Saku picked up. You can delete any of it.
+                  </Text>
+                </View>
+                <Button
+                  action="secondary"
+                  variant="outline"
+                  size="sm"
+                  onPress={() => setMemoryOpen(true)}
+                  isDisabled={!uid}
+                >
+                  <ButtonText>View</ButtonText>
                 </Button>
               </HStack>
             </VStack>
@@ -159,6 +190,81 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
           </Card>
         </VStack>
       </View>
+
+      <SheetScreen
+        visible={editOpen}
+        title="Identity Profile"
+        subtitle="These fields are yours. Saku reads them, you own them."
+        onClose={() => setEditOpen(false)}
+        footer={
+          <HStack className="justify-end">
+            <Button action="secondary" onPress={onSave} isDisabled={!uid || !draft || saving}>
+              <ButtonText>{saving ? "Saving..." : "Save"}</ButtonText>
+            </Button>
+          </HStack>
+        }
+      >
+        <VStack space="md">
+          {saveFailed ? <Text className="text-typography-950">Couldn't save. Check your connection and try again.</Text> : null}
+          <View>
+            <Text className="text-sm text-typography-600 mb-2">Preferred tone</Text>
+            <HStack className="flex-wrap gap-2">
+              {TONES.map(([value, label]) => (
+                <Button
+                  key={value}
+                  size="sm"
+                  action="primary"
+                  variant={draft?.preferredTone === value ? "solid" : "outline"}
+                  onPress={() => setDraft((prev) => (prev ? { ...prev, preferredTone: value } : prev))}
+                >
+                  <ButtonText>{label}</ButtonText>
+                </Button>
+              ))}
+            </HStack>
+          </View>
+
+          <View>
+            <Text className="text-sm text-typography-600 mb-2">Growth stage</Text>
+            <HStack className="flex-wrap gap-2">
+              {STAGES.map(([value, label]) => (
+                <Button
+                  key={value}
+                  size="sm"
+                  action="primary"
+                  variant={draft?.growthStage === value ? "solid" : "outline"}
+                  onPress={() => setDraft((prev) => (prev ? { ...prev, growthStage: value } : prev))}
+                >
+                  <ButtonText>{label}</ButtonText>
+                </Button>
+              ))}
+            </HStack>
+          </View>
+
+          <View>
+            <Text className="text-sm text-typography-600 mb-2">Current self-concept</Text>
+            <Textarea>
+              <TextareaInput
+                value={draft?.currentSelfConcept ?? ""}
+                onChangeText={(v) => setDraft((prev) => (prev ? { ...prev, currentSelfConcept: v } : prev))}
+                placeholder="What do you believe you are like, today?"
+              />
+            </Textarea>
+          </View>
+
+          <View>
+            <Text className="text-sm text-typography-600 mb-2">Ideal self-concept</Text>
+            <Textarea>
+              <TextareaInput
+                value={draft?.idealSelfConcept ?? ""}
+                onChangeText={(v) => setDraft((prev) => (prev ? { ...prev, idealSelfConcept: v } : prev))}
+                placeholder="What kind of person are you training to become?"
+              />
+            </Textarea>
+          </View>
+        </VStack>
+      </SheetScreen>
+
+      <SakuMemorySheet visible={memoryOpen} uid={uid} onClose={() => setMemoryOpen(false)} />
     </ScrollView>
   );
 }

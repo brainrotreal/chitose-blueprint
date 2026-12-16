@@ -9,6 +9,9 @@ import { Button, ButtonText } from "@/components/ui/button";
 import { useUserStore } from "../store/UserStore";
 import { ProgressService } from "../services/ProgressService";
 import { DailyDirective } from "../types/DataTypes";
+import { MODULE_ROUTE } from "../ai/saku/SakuTypes";
+import { liveStreak } from "../services/streak";
+import { useSaku } from "../ai/saku/SakuRuntime";
 
 function clampPercent(n: number): number {
   return Math.max(0, Math.min(100, Math.round(n)));
@@ -22,6 +25,7 @@ export default function HomeScreen({ navigation }: { navigation: any }) {
   const progressService = useMemo(() => new ProgressService(), []);
   const [directive, setDirective] = useState<DailyDirective | null>(null);
   const [loading, setLoading] = useState(false);
+  const { nudge, acceptNudge, dismissNudge } = useSaku();
 
   useEffect(() => {
     let alive = true;
@@ -31,19 +35,26 @@ export default function HomeScreen({ navigation }: { navigation: any }) {
       try {
         const d = await progressService.ensureDailyDirective(uid);
         if (alive) setDirective(d);
+      } catch (e) {
+        console.warn("[Home] directive failed", e);
       } finally {
         if (alive) setLoading(false);
       }
     }
     load();
+    // Saku can rewrite today's directive, so refresh whenever Home comes back into view.
+    const unsub = navigation?.addListener?.("focus", load);
     return () => {
       alive = false;
+      unsub?.();
     };
-  }, [uid, progressService]);
+  }, [uid, progressService, navigation]);
+
+  const recommendedRoute = MODULE_ROUTE[directive?.recommendedModuleId ?? "writing"];
 
   const xp = progress?.xp ?? 0;
   const level = progress?.level ?? 1;
-  const streak = progress?.streak ?? 0;
+  const streak = liveStreak(progress);
   const chitoseBar = clampPercent((xp % 100) / 1);
 
   return (
@@ -54,6 +65,31 @@ export default function HomeScreen({ navigation }: { navigation: any }) {
             <Text className="text-2xl font-bold text-typography-950">Command Center</Text>
             <Text className="text-typography-700 mt-1">Measure progress. Choose the next rep.</Text>
           </View>
+
+          {nudge ? (
+            <Card className="p-4 bg-secondary-500/20">
+              <VStack space="md">
+                <Text className="text-xs text-typography-600">Saku</Text>
+                <Text className="text-typography-950">{nudge.text}</Text>
+                <HStack className="justify-between items-center">
+                  <Button action="primary" variant="outline" size="sm" onPress={dismissNudge}>
+                    <ButtonText>Not now</ButtonText>
+                  </Button>
+                  <Button
+                    action="secondary"
+                    size="sm"
+                    onPress={async () => {
+                      const route = nudge.route;
+                      await acceptNudge();
+                      if (route && route !== "Home") navigation?.navigate(route);
+                    }}
+                  >
+                    <ButtonText>{nudge.actionLabel ?? "Go"}</ButtonText>
+                  </Button>
+                </HStack>
+              </VStack>
+            </Card>
+          ) : null}
 
           <Card className="p-4 bg-background-100">
             <VStack space="md">
@@ -67,14 +103,14 @@ export default function HomeScreen({ navigation }: { navigation: any }) {
               </HStack>
               <HStack className="justify-between items-center">
                 <Text className="text-typography-700">Streak</Text>
-                <Text className="text-typography-950 font-bold">{streak} day(s)</Text>
+                <Text className="text-typography-950 font-bold">{streak} day{streak === 1 ? "" : "s"}</Text>
               </HStack>
 
               <View className="mt-2">
                 <Text className="text-sm text-typography-600 mb-2">Chitose Bar (to next level)</Text>
                 <View className="h-3 bg-background-200 rounded-full overflow-hidden">
                   <View
-                    className="h-3 bg-secondary-500 rounded-full"
+                    className="h-3 bg-primary-500 rounded-full"
                     style={{ width: `${chitoseBar}%` }}
                   />
                 </View>
@@ -88,7 +124,7 @@ export default function HomeScreen({ navigation }: { navigation: any }) {
               <Text className="text-typography-800">
                 {loading ? "Loading directive..." : directive?.directive ?? "No directive yet."}
               </Text>
-              <HStack className="justify-between items-center">
+              <HStack className="flex-wrap justify-between items-center gap-2">
                 <Button
                   action="secondary"
                   onPress={() => navigation?.navigate("Modules")}
@@ -98,15 +134,12 @@ export default function HomeScreen({ navigation }: { navigation: any }) {
                 </Button>
                 <Button
                   action="primary"
-                  onPress={() => navigation?.navigate(directive?.recommendedModuleId === "reading" ? "Reading" : "Writing")}
+                  onPress={() => navigation?.navigate(recommendedRoute)}
                   isDisabled={!uid}
                 >
                   <ButtonText>Start Recommended</ButtonText>
                 </Button>
               </HStack>
-              <Text className="text-xs text-typography-600">
-                Placeholder directive now; later generated by `ProactiveEngine` + `ControllerEngine` on app open / daily schedule.
-              </Text>
             </VStack>
           </Card>
         </VStack>

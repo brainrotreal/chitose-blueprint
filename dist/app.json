@@ -30,12 +30,19 @@
             "favicon": "./src/assets/images/favicon.png"
         },
         "extra": {
+            "sakuUrl": "https://saku.kidscasagrande.workers.dev",
             "eas": {
                 "projectId": "your-expo-project-id"
             }
         },
         "plugins": [
-          "expo-router"
+          "expo-router",
+          [
+            "expo-audio",
+            {
+              "microphonePermission": "Cadence training records your voice to measure pace and pauses. The recording stays on your device."
+            }
+          ]
         ]
     }
 }

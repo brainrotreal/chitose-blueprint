@@ -63,6 +63,11 @@ const DEFAULT_AI_MEMORY: AIMemory = {
   updatedAt: Date.now(),
 };
 
+/** Dotted paths, so fields missing from the patch keep their stored value. */
+function onlyGiven(field: string, patch: object): Record<string, any> {
+  return Object.fromEntries(Object.entries({ ...patch, updatedAt: Date.now() }).map(([k, v]) => [`${field}.${k}`, v]));
+}
+
 export class MemoryService {
   async getOrInitUserMemory(uid: string): Promise<UserMemoryDocument> {
     const ref = doc(db, "users", uid);
@@ -98,34 +103,16 @@ export class MemoryService {
 
   async updateIdentityProfile(uid: string, patch: Partial<IdentityProfile>): Promise<void> {
     const ref = doc(db, "users", uid);
-    await updateDoc(ref, {
-      identityProfile: {
-        ...DEFAULT_IDENTITY,
-        ...patch,
-        updatedAt: Date.now(),
-      },
-    });
+    await updateDoc(ref, onlyGiven("identityProfile", patch));
   }
 
   async updateMetrics(uid: string, patch: Partial<UserMetrics>): Promise<void> {
     const ref = doc(db, "users", uid);
-    await updateDoc(ref, {
-      metrics: {
-        ...DEFAULT_METRICS,
-        ...patch,
-        updatedAt: Date.now(),
-      },
-    });
+    await updateDoc(ref, onlyGiven("metrics", patch));
   }
 
   async updateAIMemory(uid: string, patch: Partial<AIMemory>): Promise<void> {
     const ref = doc(db, "users", uid);
-    await updateDoc(ref, {
-      aiMemory: {
-        ...DEFAULT_AI_MEMORY,
-        ...patch,
-        updatedAt: Date.now(),
-      },
-    });
+    await updateDoc(ref, onlyGiven("aiMemory", patch));
   }
 }

@@ -1,18 +1,14 @@
-export interface ObservationPrompt {
-  promptId: string;
+export interface SocialScene {
+  id: string;
   title: string;
-  scenario: string;
   difficulty: 1 | 2 | 3 | 4 | 5;
-  expectedSkills: string[];
+  scene: string;
+  /** What the scene really shows. */
+  signals: string[];
+  /** Explanations that all fit. */
+  readings: string[];
+  /** The tempting conclusion that the scene doesn't support. */
+  trap: string;
+  /** A small thing to do or ask that would tell you more. */
+  test: string;
 }
-
-export interface SocialObservationSubmission {
-  promptId: string;
-  timestamp: number;
-  userHypothesis: string;
-  evidenceCited: string;
-  score: number;
-  feedback: string;
-  xpAwarded: number;
-}
-
