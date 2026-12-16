@@ -1,28 +1,16 @@
-export type RhetoricDevice =
-  | "metaphor"
-  | "analogy"
-  | "alliteration"
-  | "anaphora"
-  | "concision"
-  | "reframing"
-  | "elegant_disagreement"
-  | "persuasion";
-
-export interface EloquenceExercise {
-  exerciseId: string;
-  exerciseType: RhetoricDevice;
-  prompt: string;
+export interface EloquenceDrill {
+  id: string;
+  title: string;
   difficulty: 1 | 2 | 3 | 4 | 5;
-}
-
-export interface EloquenceSubmission {
-  exerciseId: string;
-  exerciseType: RhetoricDevice;
   prompt: string;
-  userAnswer: string;
-  score: number;
-  feedback: string;
-  xpAwarded: number;
-  timestamp: number;
+  /** One good answer, shown after the user's own is graded. */
+  model: string;
 }
 
+export interface RhetoricDevice {
+  id: string;
+  name: string;
+  what: string;
+  example: string;
+  drills: EloquenceDrill[];
+}

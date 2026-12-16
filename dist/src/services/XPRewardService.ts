@@ -1,26 +1,23 @@
+import { ModuleId } from "../types/DataTypes";
+
+/** XP for finishing a rep, and the most a perfect one earns. */
+const RANGE: Record<ModuleId, [number, number]> = {
+  writing: [10, 50],
+  eloquence: [10, 50],
+  mentor: [10, 50],
+  reading: [8, 40],
+  cadence: [8, 40],
+  social: [8, 40],
+};
+
 export class XPRewardService {
-  calculateWritingXP(totalGrade: number): number {
-    return clampInt(Math.round(10 + (totalGrade / 100) * 40), 10, 50);
+  /** Showing up always earns something; quality earns the rest. */
+  forRep(module: ModuleId, scorePercent: number): number {
+    const [min, max] = RANGE[module];
+    return Math.round(min + (Math.max(0, Math.min(100, scorePercent)) / 100) * (max - min));
   }
 
-  calculateReadingXP(scorePercent: number): number {
-    return clampInt(Math.round(8 + (scorePercent / 100) * 32), 8, 40);
-  }
-
-  calculateCadenceXP(scorePercent: number): number {
-    return clampInt(Math.round(8 + (scorePercent / 100) * 32), 8, 40);
-  }
-
-  calculateSocialXP(scorePercent: number): number {
-    return clampInt(Math.round(8 + (scorePercent / 100) * 32), 8, 40);
-  }
-
-  calculateEloquenceXP(scorePercent: number): number {
-    return clampInt(Math.round(10 + (scorePercent / 100) * 40), 10, 50);
+  maxFor(module: ModuleId): number {
+    return RANGE[module][1];
   }
 }
-
-function clampInt(n: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, Math.floor(n)));
-}
-

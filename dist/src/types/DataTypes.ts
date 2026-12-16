@@ -44,6 +44,8 @@ export interface ModuleProgress {
     totalXP: number;
     masteryPercent: number;
     lastCompletedAt?: number;
+    /** Scores of the last 10 reps, oldest first. */
+    recentScores?: number[];
     weaknessTags: string[];
     updatedAt: number;
 }
@@ -64,39 +66,6 @@ export interface QuizQuestion {
     options?: string[];
     correctAnswer: number | boolean;
     insightExplanation: string;
-}
-
-export interface ReadingQuiz {
-    bookId: string;
-    title: string;
-    timestamp: number;
-    score: number;
-    passed: boolean;
-    xpAwarded: number;
-    questions: QuizQuestion[];
-    userAnswers: (number | boolean)[];
-}
-
-export interface ReadingMaterial {
-    id: string;
-    title: string;
-    author?: string;
-    difficulty: 1 | 2 | 3 | 4 | 5;
-    passage: string;
-    tags: string[];
-}
-
-export interface WritingSubmission {
-    promptId: string;
-    timestamp: number;
-    text: string;
-    criteriaScores: {
-        vividness: number;
-        eloquence: number;
-        clarity: number;
-    };
-    totalGrade: number;
-    feedback: string; 
 }
 
 export interface ChatTurn {
